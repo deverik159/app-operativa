@@ -171,7 +171,7 @@ function CorreccionModal({ inc, onClose, onDone }: Props) {
                 medio: inc.medio,
               },
             ],
-            { lanzarSiFalla: true }
+            { lanzarSiFalla: true, excluirFolio: inc.folio }
           )
         ).filter((c) => c.folio !== inc.folio);
         if (choques.length) {

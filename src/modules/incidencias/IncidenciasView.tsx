@@ -87,6 +87,7 @@ import MotivoModal from './MotivoModal';
 import { diaCdmx, inicioDiaCdmx } from '../../lib/fechasCdmx';
 import { validaEnIncidencia } from '../../lib/validaEn';
 import { zonaCubre } from '../../lib/zona';
+import { duplicadasEnProceso } from '../../lib/duplicados';
 import type { EventoHistorial } from '../../lib/historialInc';
 import { traerHistorial } from '../../lib/historialIncApi';
 import { foliosApp } from '../../lib/folioApp';
@@ -2625,6 +2626,35 @@ function IncidenciasView({
     const actual = itemsVista.find((i) => i.record_id === rid);
     if (!actual) return;
     let a: AccionNueva;
+    // ══ REGLA DE DUPLICADOS AL VALIDAR (30-nov-2026, caso EV00203/EV00204) ══
+    // Al capturar solo se compara contra las que están EN PROCESO, así que
+    // dos iguales pueden quedar por validar; validar la segunda la metía en
+    // proceso junto a la primera. Antes de validar se revisa la misma regla y,
+    // si ya hay otra igual en proceso, en vez de validar se abre «Duplicada…».
+    // Sin señal no se revisa aquí (la acción va a la cola): la frena la base
+    // (trigger inc_guarda_validar_duplicada). Si la consulta falla, se valida
+    // y también decide la base.
+    if (estatus === 'en_proceso' && actual.estatus === 'por_validar' && haySenal()) {
+      let choques: { folio: string | null }[] = [];
+      try {
+        choques = await duplicadasEnProceso([actual], {
+          signal: tope(8000),
+          lanzarSiFalla: true,
+          excluirFolio: actual.folio,
+        });
+      } catch {
+        choques = [];
+      }
+      const folios = [...new Set(choques.map((c) => c.folio).filter(Boolean))];
+      if (folios.length) {
+        alert(
+          `No se validó: ya hay otra «${actual.nombre_incidencia || ''}» en proceso en esa cara ` +
+            `(${folios.join(', ')}). Si es el mismo trabajo, descártala como duplicada.`
+        );
+        setDuplicando(actual);
+        return;
+      }
+    }
     if (estatus === 'en_proceso') {
       // Se deja rastro de quién validó y cuándo (la hora del teléfono AL
       // TOCAR, aunque la acción salga más tarde de la cola).

@@ -571,7 +571,7 @@ function EditModal({ inc, onAbrirEvidencia, onClose, onDone, modo = 'reportante'
                 medio: nueva.medio,
               },
             ],
-            { lanzarSiFalla: true }
+            { lanzarSiFalla: true, excluirFolio: inc.folio }
           )
         ).filter((c) => c.folio !== inc.folio);
         if (choques.length) {

@@ -44,7 +44,7 @@ function DuplicadaModal({ inc, onClose, onDone }: Props) {
       setErr(SIN_SENAL);
       return;
     }
-    duplicadasEnProceso([inc], { signal: tope(20000), lanzarSiFalla: true })
+    duplicadasEnProceso([inc], { signal: tope(20000), lanzarSiFalla: true, excluirFolio: inc.folio })
       .then((ch) => {
         if (!vivo) return;
         const folios = [

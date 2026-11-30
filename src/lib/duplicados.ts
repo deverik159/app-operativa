@@ -87,10 +87,14 @@ export class ErrorConsultaDuplicados extends Error {
  *                     en vez de contestar "sin choques", y postgrest no
  *                     reintenta por su cuenta: quien llama maneja la falla
  *                     y sus reintentos.
+ *   · excluirFolio → no comparar contra ESA incidencia (30-nov-2026). Hace
+ *                     falta cuando la que se revisa ya está en proceso: si
+ *                     no, se encontraba a sí misma primero y escondía a la
+ *                     otra (caso EV00203/EV00204).
  */
 export async function duplicadasEnProceso<T extends FilaDuplicable>(
   filas: T[],
-  op?: { signal?: AbortSignal; lanzarSiFalla?: boolean }
+  op?: { signal?: AbortSignal; lanzarSiFalla?: boolean; excluirFolio?: string | null }
 ): Promise<Duplicada<T>[]> {
   const caras = [
     ...new Set(
@@ -120,7 +124,9 @@ export async function duplicadasEnProceso<T extends FilaDuplicable>(
   if (r.error && op?.lanzarSiFalla)
     throw new ErrorConsultaDuplicados(r.error.message, r.status, r.error.code);
   type Abierta = FilaDuplicable & { folio: string | null };
-  const abiertas: Abierta[] = (r.data as Abierta[] | null) || [];
+  const abiertas: Abierta[] = ((r.data as Abierta[] | null) || []).filter(
+    (x) => !op?.excluirFolio || x.folio !== op.excluirFolio
+  );
 
   return filas
     .map((f) => {

@@ -751,6 +751,19 @@ function IncCard({
             Corrección
           </button>
         )}
+        {/* En proceso también (30-nov-2026, caso EV00203/EV00204): dos
+            iguales que se validaron una tras otra. La base exige que la
+            original esté en proceso y sea otra. */}
+        {onDuplicada && puedeValidar && i.estatus === 'en_proceso' && (
+          <button
+            className="btn ghost sm"
+            onClick={() => onDuplicada(i)}
+            disabled={bloqueadaRed}
+          >
+            <Copy {...IC} />
+            Duplicada…
+          </button>
+        )}
         {/* Reportada sin máquina: el validador de la unidad o el manager se
             la ponen antes de que la reparen (Erik, 17-nov-2026). */}
         {onUbicacion &&
