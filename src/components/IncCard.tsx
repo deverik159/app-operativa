@@ -42,6 +42,7 @@ import { colorTono, fondoTono, tonoDe, type Tono } from '../lib/tonos';
 import type { CanInc, EstatusInc, Incidencia, SlaMap } from '../types/db';
 import Ic from './Ic';
 import { zonaDe } from '../lib/zona';
+import { esAreaDigital } from '../lib/subarea';
 
 /**
  * Colores de un chip (tema claro/oscuro, 24-sep-2026): el texto y el tinte
@@ -400,6 +401,8 @@ function IncCard({
         {i.area_responsable && (
           <span className="tag" style={{ overflowWrap: 'anywhere', maxWidth: '100%' }}>
             → {i.area_responsable}
+            {/* Sub-departamento de Digital (30-nov-2026). */}
+            {i.subarea && esAreaDigital(i.area_responsable) ? ` · ${i.subarea}` : ''}
           </span>
         )}
         {/* Rastro visible de la reasignación: quien la recibe ve de un

@@ -110,6 +110,11 @@ export interface Incidencia {
    * las copias guardadas de antes no la traen: leerla con zonaDe().
    */
   zona?: 'metro' | 'foranea' | null;
+  /**
+   * Sub-departamento de Digital según la falla: PPD, SRD u OPC (30-nov-2026).
+   * Lo pone el trigger inc_set_subarea; nunca mandarlo. Ver lib/subarea.ts.
+   */
+  subarea?: 'PPD' | 'SRD' | 'OPC' | null;
   tipo_medio: string | null;
   medio: string | null;
   tipo_mueble: string | null;
@@ -416,6 +421,8 @@ export interface CatalogoIncidencia {
    */
   tipo_medio?: string | null;
   unidad_negocio?: string | null;
+  /** Sub-departamento de Digital de esta falla (PPD/SRD/OPC), solo en Digital (30-nov-2026). */
+  subarea?: string | null;
 }
 
 /** tabla `causas_raiz` — causas por tipo de incidencia (áreas no-Digital). */
@@ -504,6 +511,8 @@ export interface UsuarioRol {
   medio: string | null;
   /** Zona que cubre (validador y técnicos): 'metro', 'foranea' o null = las dos (24-nov-2026). */
   zona?: string | null;
+  /** Sub-departamento de Digital del técnico: PPD, SRD, OPC o null = todo Digital (30-nov-2026). */
+  subarea?: string | null;
 }
 
 // --- Inventario / cuadrillas ---

@@ -87,6 +87,7 @@ import MotivoModal from './MotivoModal';
 import { diaCdmx, inicioDiaCdmx } from '../../lib/fechasCdmx';
 import { validaEnIncidencia } from '../../lib/validaEn';
 import { zonaCubre } from '../../lib/zona';
+import { subareaCubre } from '../../lib/subarea';
 import { duplicadasEnProceso } from '../../lib/duplicados';
 import type { EventoHistorial } from '../../lib/historialInc';
 import { traerHistorial } from '../../lib/historialIncApi';
@@ -1104,7 +1105,9 @@ function IncidenciasView({
             !unidad ||
             r.unidad_negocio.trim().toLowerCase() === unidad) &&
           // Zona del rol (Metro/Foránea, 24-nov-2026), como la base.
-          zonaCubre(r.zona, i)
+          zonaCubre(r.zona, i) &&
+          // Sub-departamento de Digital (PPD/SRD/OPC, 30-nov-2026).
+          subareaCubre(r.subarea, areaEfectiva(i), i.subarea)
       );
     },
     [misRoles, rolesDetalle]

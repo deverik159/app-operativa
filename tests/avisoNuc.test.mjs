@@ -298,3 +298,24 @@ test('Pantallas por sitio: las caras repetidas no cuentan y el resumen solo sale
   assert.deepEqual(sitiosConPantallas(maq), [{ unidad: 'Ecovallas', sitios: 2, pantallas: 4 }]);
   assert.deepEqual(sitiosConPantallas([{ unidad_negocio: 'Biobox', pantallas: 1 }]), []);
 });
+
+// Sub-departamentos de Digital (Erik, 30-nov-2026): opera SRD o todo Digital;
+// recibe además OPC; PPD no. Como nuc_es_digital, nuc_avisar_tecnicos y nuc_puede_ver.
+test('Aviso NUC con sub-departamentos de Digital', () => {
+  const tec = (subarea, unidad = 'Ecovallas') => ({ rol: 'reparacion', unidad_negocio: unidad, departamento: 'Digital', subarea });
+  assert.equal(esDigitalNuc([tec(null)]), true);
+  assert.equal(esDigitalNuc([tec('SRD')]), true);
+  assert.equal(esDigitalNuc([tec('OPC')]), false);
+  assert.equal(esDigitalNuc([tec('PPD')]), false);
+  assert.equal(esDigitalNuc([{ rol: 'coordinador', unidad_negocio: null, departamento: 'Digital', subarea: null }]), true);
+
+  assert.equal(recibeNucOtra([tec('SRD')], 'Ecovallas'), true);
+  assert.equal(recibeNucOtra([tec('OPC')], 'Ecovallas'), true);
+  assert.equal(recibeNucOtra([tec('PPD')], 'Ecovallas'), false);
+  assert.equal(recibeNucOtra([tec(null)], 'Ecovallas'), true);
+
+  // OPC abre el tablero de su unidad (fuera de Biobox); PPD no ve el módulo.
+  assert.deepEqual(unidadesAvisoNuc([tec('OPC', 'Ecovallas')]), ['Ecovallas']);
+  assert.deepEqual(unidadesAvisoNuc([tec('PPD', 'Ecovallas')]), []);
+  assert.ok(unidadesAvisoNuc([tec('OPC', null)]).every((u) => !/biobox/i.test(u)));
+});

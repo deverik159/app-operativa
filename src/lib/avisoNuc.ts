@@ -156,19 +156,37 @@ export const RESPUESTA_ENCENDIDO = 'Se encendió el sitio';
 export const respuestasPara = (estado: EstadoNuc): string[] =>
   estado === 'apagado' ? [RESPUESTA_ENCENDIDO, ...RESPUESTAS_DIGITAL] : [...RESPUESTAS_DIGITAL];
 
-type Rol = { rol: string; unidad_negocio: string | null; departamento: string | null; medio?: string | null };
+type Rol = {
+  rol: string;
+  unidad_negocio: string | null;
+  departamento: string | null;
+  medio?: string | null;
+  /** Sub-departamento de Digital (PPD/SRD/OPC, 30-nov-2026); null = todo Digital. */
+  subarea?: string | null;
+};
+
+/**
+ * Sub-departamentos de Digital (Erik, 30-nov-2026): opera el aviso el
+ * técnico SRD o el de todo Digital; lo recibe además el OPC (va al sitio).
+ * PPD no. El coordinador de Digital, siempre.
+ */
+const tecnicoDigitalOpera = (r: Rol) => !r.subarea || r.subarea === 'SRD';
+const tecnicoDigitalRecibe = (r: Rol) => !r.subarea || r.subarea === 'SRD' || r.subarea === 'OPC';
 
 const igual = (a: string | null | undefined, b: string) =>
   sinAcentos((a || '').trim()) === sinAcentos(b);
 
 /**
  * Digital: técnico o coordinador (desde el 10-nov-2026, Erik) con área
- * Digital de cualquier unidad, o el manager. Como nuc_es_digital.
+ * Digital de cualquier unidad, o el manager. Como nuc_es_digital. Del
+ * técnico, solo SRD o todo Digital (30-nov-2026).
  */
 export function esDigitalNuc(roles: Rol[]): boolean {
   return roles.some(
     (r) =>
-      r.rol === 'manager' || ((r.rol === 'reparacion' || r.rol === 'coordinador') && igual(r.departamento, 'digital'))
+      r.rol === 'manager' ||
+      (r.rol === 'coordinador' && igual(r.departamento, 'digital')) ||
+      (r.rol === 'reparacion' && igual(r.departamento, 'digital') && tecnicoDigitalOpera(r))
   );
 }
 
@@ -216,6 +234,8 @@ export function recibeNucOtra(roles: Rol[], unidad: string): boolean {
     const deUnidad = !!r.unidad_negocio && igual(r.unidad_negocio, unidad);
     const digital = igual(r.departamento, 'digital');
     if (r.rol === 'coordinador' && deUnidad && (!r.departamento || digital)) return true;
+    // Del técnico de Digital, SRD, OPC o todo Digital (30-nov-2026).
+    if (r.rol === 'reparacion' && !tecnicoDigitalRecibe(r)) return false;
     return (r.rol === 'reparacion' || r.rol === 'coordinador') && digital && (!r.unidad_negocio || deUnidad);
   });
 }
@@ -240,7 +260,17 @@ export function unidadesAvisoNuc(roles: Rol[], extras: readonly string[] = []): 
       esValidadorNuc(roles, u) ||
       extras.some((x) => igual(x, u)) ||
       consulta(u) ||
-      roles.some((r) => r.rol === 'coordinador' && (!r.unidad_negocio || igual(r.unidad_negocio, u)))
+      roles.some((r) => r.rol === 'coordinador' && (!r.unidad_negocio || igual(r.unidad_negocio, u))) ||
+      // Técnico de Digital OPC (30-nov-2026): abre el aviso que le llega,
+      // fuera de Biobox. Como nuc_puede_ver.
+      (!esUnidadBiobox(u) &&
+        roles.some(
+          (r) =>
+            r.rol === 'reparacion' &&
+            igual(r.departamento, 'digital') &&
+            r.subarea === 'OPC' &&
+            (!r.unidad_negocio || igual(r.unidad_negocio, u))
+        ))
   );
 }
 

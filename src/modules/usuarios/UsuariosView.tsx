@@ -26,6 +26,10 @@ import type { AppRole, Usuario, UsuarioRol } from '../../types/db';
 import Ic from '../../components/Ic';
 import ActividadView from './ActividadView';
 import { ZONA_LABEL, unidadConZona, type Zona } from '../../lib/zona';
+import { SUBAREAS, SUBAREA_LABEL, esAreaDigital } from '../../lib/subarea';
+
+/** Solo el técnico de Digital lleva sub-departamento (30-nov-2026). */
+const llevaSubarea = (rol: string, depto: string) => rol === 'reparacion' && esAreaDigital(depto);
 
 /** Roles que se acotan por zona: los que validan y los que reparan. */
 const ROLES_CON_ZONA = ['validador', 'reparacion'];
@@ -45,6 +49,8 @@ type NuevoRol = {
   medio: string;
   /** '' = Metro y Foránea. */
   zona: string;
+  /** '' = todo Digital. */
+  subarea: string;
 };
 
 const ROL_VACIO: NuevoRol = {
@@ -53,6 +59,7 @@ const ROL_VACIO: NuevoRol = {
   depto: '',
   medio: '',
   zona: '',
+  subarea: '',
 };
 
 const USUARIO_VACIO: NuevoUsuario = { nombre: '', email: '', telefono: '' };
@@ -250,6 +257,8 @@ function UsuariosView({ email = '' }: { email?: string }) {
       medio: nr.rol === 'validador' ? nr.medio || null : null,
       // `zona` igual: solo validador y técnicos de Ecovallas y Biobox.
       zona: llevaZona(nr.rol, nr.unidad) ? nr.zona || null : null,
+      // Sub-departamento de Digital, solo en el técnico de Digital.
+      subarea: llevaSubarea(nr.rol, nr.depto) ? nr.subarea || null : null,
     });
     // Duplicado = el rol ya existía: no es un error que valga reportar.
     if (error && !String(error.message).includes('duplicate')) {
@@ -458,6 +467,7 @@ function UsuariosView({ email = '' }: { email?: string }) {
                       {r.medio ? ` · ${r.medio}` : ''}
                       {r.zona ? ` · ${ZONA_LABEL[r.zona as Zona] ?? r.zona}` : ''}
                       {r.departamento ? ` · ${r.departamento}` : ''}
+                      {r.subarea ? ` · ${r.subarea}` : ''}
                     </span>
                     <button
                       type="button"
@@ -612,6 +622,27 @@ function UsuariosView({ email = '' }: { email?: string }) {
                       </div>
                     )}
                   </div>
+
+                  {llevaSubarea(nr.rol, nr.depto) && (
+                    <div className="field">
+                      <label>Sub-departamento de Digital</label>
+                      <select
+                        value={nr.subarea}
+                        onChange={(e) => setNr({ ...nr, subarea: e.target.value })}
+                      >
+                        <option value="">Todo Digital</option>
+                        {SUBAREAS.map((s) => (
+                          <option key={s} value={s}>
+                            {s} · {SUBAREA_LABEL[s]}
+                          </option>
+                        ))}
+                      </select>
+                      <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
+                        Con sub-departamento, solo ve y recibe avisos de las incidencias de
+                        Digital de ese sub-departamento. «Todo Digital» las ve todas.
+                      </div>
+                    </div>
+                  )}
 
                   <button className="btn sm" onClick={() => addRole(u.email)}>
                     Agregar rol

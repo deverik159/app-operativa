@@ -497,7 +497,8 @@ function mismosRoles(a: UsuarioRol[] | null, b: UsuarioRol[]): boolean {
       (r.unidad_negocio ?? null) === (b[i].unidad_negocio ?? null) &&
       (r.departamento ?? null) === (b[i].departamento ?? null) &&
       (r.medio ?? null) === (b[i].medio ?? null) &&
-      (r.zona ?? null) === (b[i].zona ?? null)
+      (r.zona ?? null) === (b[i].zona ?? null) &&
+      (r.subarea ?? null) === (b[i].subarea ?? null)
   );
 }
 
@@ -1462,7 +1463,8 @@ function Main({
       const q = sb
         .from('usuario_roles')
         // `zona` (Metro/Foránea, 24-nov-2026) acota validador y técnicos.
-        .select('rol,unidad_negocio,departamento,medio,zona')
+        // `subarea` (PPD/SRD/OPC, 30-nov-2026) acota a los técnicos de Digital.
+        .select('rol,unidad_negocio,departamento,medio,zona,subarea')
         .ilike('usuario_email', email);
       const { data, error, status } =
         hayCopia || !enLineaAhora()

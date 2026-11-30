@@ -267,7 +267,13 @@ function CorreccionModal({ inc, onClose, onDone }: Props) {
             solo dejaron de mostrarse (Erik, 30-ago-2026). */}
         <div className="row2">
           <Derivado label="Nivel" valor={nivelNuevo} />
-          <Derivado label="Área responsable" valor={areaNueva} />
+          <Derivado
+            label="Área responsable"
+            valor={
+              // Sub-departamento de Digital, del catálogo (30-nov-2026).
+              areaNueva && sel?.subarea ? `${areaNueva} · ${sel.subarea}` : areaNueva
+            }
+          />
         </div>
 
         {cambiaArea && (
