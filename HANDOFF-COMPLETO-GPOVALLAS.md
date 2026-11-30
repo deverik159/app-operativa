@@ -2280,3 +2280,82 @@ dos pasos (commit `adf40f4`; migración
   mandarla (`lib/sinSesion.ts`, con prueba). No toca `/auth/v1/`, Storage,
   funciones ni realtime. `anon` no tiene GRANT en ninguna tabla: si algún
   día se abre algo a `anon` por PostgREST, hay que ajustar esta retención.
+
+### 12.26. Fotos en la app, validador y sitio, duplicados al validar y sub-departamentos de Digital (25 → 30-nov-2026)
+
+- **Fotos dentro de la app instalada** (commit `57b09a4`, 25-nov-2026): en la
+  app instalada en computadora (`display-mode: standalone` y mouse), las fotos
+  de Evidencia, chat, Reparar y Reasignar se abren en un visor encima de la
+  app (`components/EnlaceFoto.tsx`: flechas, Esc y «Abrir aparte») en vez de
+  una pestaña del navegador. En el navegador y en el teléfono siguen abriendo
+  pestaña. Decisión en `lib/plataforma.ts` (`esComputadora`, `enAppInstalada`,
+  `fotosDentroDeLaApp`).
+- **El validador cambia sitio o cara** (commit `09e7aaf`; migración
+  `20261125223141_adicional_grafiti_digital_a_mantenimiento`):
+  - botón «Sitio o cara» en la tarjeta para el validador, en por validar y en
+    proceso (no en «Sin máquina»). Es `EditModal` con `modo='validador'`:
+    solo sitio, cara y lado; no toca estatus ni falla, y respeta la regla de
+    duplicados (`excluirFolio` para no chocar consigo misma).
+  - «Adicional con grafiti» de Ecovallas Digital pasó del área Digital a
+    Mantenimiento en el catálogo (EVD00045 y EVD00047 incluidas).
+- **Duplicados también al validar** (commit `9cffefa`; migración
+  `20261130161005_guarda_validar_duplicada`). Caso EV00203/EV00204: las dos
+  estaban por validar y se validaron las dos.
+  - En la app, `cambiarEstatus` busca una igual en proceso antes de validar y,
+    si la hay, abre «Duplicada…» (que ahora también sale en las en proceso).
+  - En la base, el trigger `inc_guarda_validar_duplicada` bloquea
+    por_validar → en_proceso si ya hay una igual en proceso (advisory lock;
+    lanza P0001, no 23505, porque la app lee 23505 como «ya entró»). El
+    mensaje dice si choca el sitio o la cara.
+  - Las parejas que ya estaban en proceso (EV00203→EV00204, EV00060→EV00025)
+    las descarta el validador desde la app.
+- **Catálogo** (commit `444dc6e`; migración `20261130161500`): «Archivo con
+  información incorrecta» (Monitoreo) también para Vía Verde Columna y
+  Pórticos (filas 702 y 703).
+- **Sub-departamentos de Digital: PPD, SRD y OPC** (commit `2e70def`;
+  migraciones `20261130191620_subareas_digital` y
+  `20261130192307_aviso_nuc_subareas`). PPD = Programación Pauta Digital,
+  SRD = Soporte Remoto Digital, OPC = Operación de Campo. Revisión del
+  catálogo de Digital hecha por Erik en Excel.
+  - `catalogo_incidencias.subarea` (CHECK: toda fila de Digital tiene una;
+    25 PPD, 45 SRD, 11 OPC; se borraron 42 filas; «Falta arte» para Ecovallas
+    Digital, id 704, área Administración Comercial).
+  - `incidencias.subarea` la calcula el trigger `inc_set_subarea` con
+    `subarea_digital(area, unidad, mueble, falla)`: catálogo, y para fallas
+    que solo están en el árbol, «pantalla en negro» → SRD y «estructura con
+    publicidad» → OPC.
+  - `usuario_roles.subarea` (null = todo Digital; CHECK: solo técnico o
+    coordinador con departamento Digital). En Usuarios, campo
+    «Sub-departamento de Digital». Para cambiarlo, quitar el rol y darlo de
+    nuevo.
+  - Filtra RLS de reparación (`mi_subarea_cubre`), avisos
+    (`destinatarios_notif` pasa a 6 parámetros con `p_subarea`, solo
+    service_role) y `reparaEn` en la app. Un sub-departamento equivocado se
+    arregla en la misma Corrección (que lo muestra junto al área). Filtro
+    «Digital: PPD/SRD/OPC» en Indicadores y columna en la exportación.
+  - `reasign_ins`: el técnico solo pide reasignar lo que puede ver.
+  - Aviso NUC: operan SRD y quien no tiene sub-departamento
+    (`nuc_es_digital`); el aviso llega a SRD, OPC y sin sub-departamento
+    (`nuc_avisar_tecnicos`); OPC lo ve también fuera de Biobox
+    (`nuc_puede_ver`); PPD queda fuera. Espejo en `lib/avisoNuc.ts`.
+- **Coordinadores de Digital por sub-departamento** (commit `5b61036`;
+  migración `20261130200030_coordinadores_digital_subarea`):
+  `inc_sel_coordinador` se evalúa por fila de rol (unidad, área y
+  sub-departamento en la misma fila). El coordinador de Digital ve solo
+  Digital (antes, sin unidad, veía todas las áreas); con sub-departamento,
+  solo el suyo. El Aviso NUC de coordinadores no cambia.
+- **Árbol de Digital** (commit `b38c042`; migración
+  `20261130200904_arbol_digital_grafiti_pinta_lamina`): «Estructura con
+  grafiti» › Vandalismo / Graffiti › Acabados dañados por ácido › «Se pinta
+  la lámina» (#537, SLA 24/28/32, Digital / OPC).
+- **Adicional o Puerta en sitio mixto** (commit `69e9885`; migración
+  `20261130202315_evd00057_adicional_a_impreso`). Caso EVD00057: un
+  «Adicional con grafiti» sin cara en un sitio con caras impresas y digitales
+  se guardó como Digital. `colapsar` junta filas del catálogo con el mismo
+  detalle y área y se queda con la de id menor, cuyo mueble (Digital) decidía
+  el medio. Ahora `ubicacionSinCara(mueble, base, area)` manda a Impreso
+  (folio EV) lo que no es del área Digital cuando el sitio tiene caras
+  impresas; NuevaInc y EditModal le pasan el área. Biobox no cambia.
+  EVD00057 se corrigió a Impreso / Ecovallas Fijas (conserva el folio).
+  Antes de cambiar el área de una fila del catálogo, revisar si hay otra con
+  el mismo nombre en otro mueble.
