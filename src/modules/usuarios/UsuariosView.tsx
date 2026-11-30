@@ -28,8 +28,9 @@ import ActividadView from './ActividadView';
 import { ZONA_LABEL, unidadConZona, type Zona } from '../../lib/zona';
 import { SUBAREAS, SUBAREA_LABEL, esAreaDigital } from '../../lib/subarea';
 
-/** Solo el técnico de Digital lleva sub-departamento (30-nov-2026). */
-const llevaSubarea = (rol: string, depto: string) => rol === 'reparacion' && esAreaDigital(depto);
+/** El técnico y el coordinador de Digital llevan sub-departamento (30-nov-2026). */
+const llevaSubarea = (rol: string, depto: string) =>
+  (rol === 'reparacion' || rol === 'coordinador') && esAreaDigital(depto);
 
 /** Roles que se acotan por zona: los que validan y los que reparan. */
 const ROLES_CON_ZONA = ['validador', 'reparacion'];
@@ -638,8 +639,9 @@ function UsuariosView({ email = '' }: { email?: string }) {
                         ))}
                       </select>
                       <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
-                        Con sub-departamento, solo ve y recibe avisos de las incidencias de
-                        Digital de ese sub-departamento. «Todo Digital» las ve todas.
+                        {nr.rol === 'coordinador'
+                          ? 'Con sub-departamento, el coordinador solo ve las incidencias de Digital de ese sub-departamento. «Todo Digital» ve todo Digital.'
+                          : 'Con sub-departamento, solo ve y recibe avisos de las incidencias de Digital de ese sub-departamento. «Todo Digital» las ve todas.'}
                       </div>
                     </div>
                   )}
