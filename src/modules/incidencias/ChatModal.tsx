@@ -70,6 +70,7 @@ import CerrarModal from '../../components/CerrarModal';
 import Ic from '../../components/Ic';
 import EnlaceFoto from '../../components/EnlaceFoto';
 import { ROLE_LABEL } from '../../lib/constants';
+import { SUBAREA_LABEL, esSubarea } from '../../lib/subarea';
 import { useAtrasCierra } from '../../lib/atrasVentana';
 
 type Props = {
@@ -2263,7 +2264,7 @@ function ChatModal({ inc, email, nombre, onClose }: Props) {
                 ) : (
                   sugerencias.map((s) => (
                     <button
-                      key={`${s.tipo}:${s.clave}`}
+                      key={`${s.tipo}:${s.clave}:${s.subarea || ''}`}
                       type="button"
                       role="option"
                       aria-selected={false}
@@ -2298,7 +2299,11 @@ function ChatModal({ inc, email, nombre, onClose }: Props) {
                       <b>@{s.nombre}</b>
                       <span>
                         {s.tipo === 'area'
-                          ? `Área · ${s.detalle} técnico${s.detalle === '1' ? '' : 's'}`
+                          ? `${
+                              s.subarea && esSubarea(s.subarea)
+                                ? SUBAREA_LABEL[s.subarea]
+                                : 'Área'
+                            } · ${s.detalle} técnico${s.detalle === '1' ? '' : 's'}`
                           : (s.detalle || '')
                               .split(', ')
                               .map((d) => ROLE_LABEL[d] || d)

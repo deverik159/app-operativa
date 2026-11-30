@@ -19,18 +19,23 @@ export type Mencionable = {
   nombre: string;
   /** Áreas o roles de la persona; número de técnicos del área. */
   detalle: string | null;
+  /**
+   * Sub-departamento de Digital (PPD/SRD/OPC) en «@Digital SRD» (30-nov-2026).
+   * Sin él, el área completa. Puede no venir si la base es anterior.
+   */
+  subarea?: string | null;
 };
 
 /** Lo que viaja en `mensajes.menciones`. */
 export type MencionElegida =
   | { tipo: 'persona'; email: string; nombre: string }
-  | { tipo: 'area'; area: string; nombre: string };
+  | { tipo: 'area'; area: string; nombre: string; subarea?: string };
 
 /** El @ que se está escribiendo justo antes del cursor. */
 export type TokenMencion = { inicio: number; consulta: string };
 
 /** Máximo de sugerencias a la vista: en el celular no caben más. */
-export const MAX_SUGERENCIAS = 8;
+export const MAX_SUGERENCIAS = 12; // 10 áreas en Ecovallas con los sub-departamentos de Digital (30-nov-2026)
 
 /**
  * ¿Hay un @ a medio escribir antes del cursor? Cuenta solo al inicio o
@@ -75,9 +80,11 @@ export function filtrarMencionables(
 
 /** Lo elegido en la lista, en la forma que guarda el mensaje. */
 export function aElegida(m: Mencionable): MencionElegida {
-  return m.tipo === 'area'
-    ? { tipo: 'area', area: m.clave, nombre: m.nombre }
-    : { tipo: 'persona', email: m.clave.toLowerCase(), nombre: m.nombre };
+  if (m.tipo === 'area')
+    return m.subarea
+      ? { tipo: 'area', area: m.clave, nombre: m.nombre, subarea: m.subarea }
+      : { tipo: 'area', area: m.clave, nombre: m.nombre };
+  return { tipo: 'persona', email: m.clave.toLowerCase(), nombre: m.nombre };
 }
 
 /**
@@ -101,17 +108,32 @@ export function insertarMencion(
 }
 
 const claveDe = (m: MencionElegida) =>
-  m.tipo === 'area' ? `a:${m.area.toLowerCase()}` : `p:${m.email}`;
+  m.tipo === 'area'
+    ? `a:${m.area.toLowerCase()}${m.subarea ? `/${m.subarea}` : ''}`
+    : `p:${m.email}`;
 
 /**
  * Las menciones que siguen escritas en el texto al enviar (si se borró
  * "@Juan Pérez", ya no se menciona), sin repetir.
  */
 export function mencionesVigentes(texto: string, elegidas: MencionElegida[]): MencionElegida[] {
+  // De la más larga a la más corta, quitando del texto cada una ya contada:
+  // «@Digital» es prefijo de «@Digital SRD» (30-nov-2026) y, si no, contaría
+  // aunque se haya borrado (revisor-rls). Igual con «@Ana» y «@Ana María».
+  let resto = texto;
+  const siguen = new Set<string>();
+  for (const m of [...elegidas].sort((x, y) => y.nombre.length - x.nombre.length)) {
+    const k = claveDe(m);
+    const t = `@${m.nombre}`;
+    if (siguen.has(k) || !resto.includes(t)) continue;
+    siguen.add(k);
+    resto = resto.split(t).join(' ');
+  }
+  // En el orden en que se eligieron, sin repetir.
   const vistas = new Set<string>();
   return elegidas.filter((m) => {
     const k = claveDe(m);
-    if (vistas.has(k) || !texto.includes(`@${m.nombre}`)) return false;
+    if (!siguen.has(k) || vistas.has(k)) return false;
     vistas.add(k);
     return true;
   });
@@ -131,7 +153,9 @@ export function leerMenciones(valor: unknown): MencionElegida[] {
     if (o.tipo === 'persona' && typeof o.email === 'string')
       return [{ tipo: 'persona', email: o.email.toLowerCase(), nombre }];
     if (o.tipo === 'area' && typeof o.area === 'string')
-      return [{ tipo: 'area', area: o.area, nombre }];
+      return typeof o.subarea === 'string' && o.subarea
+        ? [{ tipo: 'area', area: o.area, nombre, subarea: o.subarea }]
+        : [{ tipo: 'area', area: o.area, nombre }];
     return [];
   });
 }

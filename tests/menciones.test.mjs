@@ -113,3 +113,26 @@ test('Una mención directa es para mí; la de área no se marca así', () => {
   assert.equal(esParaMi({ tipo: 'persona', email: 'yo@x.com', nombre: 'Yo' }, 'YO@x.com'), true);
   assert.equal(esParaMi({ tipo: 'area', area: 'Digital', nombre: 'Digital' }, 'yo@x.com'), false);
 });
+
+test('@Digital SRD (30-nov-2026): la mención de sub-departamento lleva su subarea', () => {
+  const srd = { tipo: 'area', clave: 'Digital', nombre: 'Digital SRD', detalle: '7', subarea: 'SRD' };
+  const dig = { tipo: 'area', clave: 'Digital', nombre: 'Digital', detalle: '9', subarea: null };
+  assert.deepEqual(aElegida(srd), { tipo: 'area', area: 'Digital', nombre: 'Digital SRD', subarea: 'SRD' });
+  assert.deepEqual(aElegida(dig), { tipo: 'area', area: 'Digital', nombre: 'Digital' });
+  // Se escribe «@srd» y aparece por la segunda palabra.
+  assert.equal(filtrarMencionables([...LISTA, srd], 'srd', 'yo@x.com')[0].nombre, 'Digital SRD');
+  // @Digital y @Digital SRD en el mismo mensaje son dos menciones distintas.
+  const ambas = mencionesVigentes('@Digital SRD y @Digital revisen', [aElegida(srd), aElegida(dig)]);
+  assert.equal(ambas.length, 2);
+  // Se lee de vuelta con su sub-departamento y la burbuja resalta el nombre largo.
+  const leidas = leerMenciones([{ tipo: 'area', area: 'Digital', nombre: 'Digital SRD', subarea: 'SRD' }]);
+  assert.deepEqual(leidas, [{ tipo: 'area', area: 'Digital', nombre: 'Digital SRD', subarea: 'SRD' }]);
+  assert.deepEqual(partesTexto('ayuda @Digital SRD', leidas).map((p) => p.texto), ['ayuda ', '@Digital SRD']);
+});
+
+test('Borrar «@Digital» deja solo «@Digital SRD» aunque uno sea prefijo del otro', () => {
+  const srd = { tipo: 'area', area: 'Digital', nombre: 'Digital SRD', subarea: 'SRD' };
+  const dig = { tipo: 'area', area: 'Digital', nombre: 'Digital' };
+  assert.deepEqual(mencionesVigentes('@Digital SRD revisen', [dig, srd]), [srd]);
+  assert.deepEqual(mencionesVigentes('@Digital y @Digital SRD', [dig, srd]), [dig, srd]);
+});
