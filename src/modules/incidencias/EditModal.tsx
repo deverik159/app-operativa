@@ -453,7 +453,14 @@ function EditModal({ inc, onAbrirEvidencia, onClose, onDone, modo = 'reportante'
     // Adicional o Puerta en un sitio de varias caras: sin cara de la cual
     // copiar medio y mueble, se sacan como en el alta (ubicacionSinCara).
     const sinCara =
-      elemento && caras.length > 1 ? ubicacionSinCara(inc.tipo_mueble, caras) : null;
+      elemento && caras.length > 1
+        ? ubicacionSinCara(
+            inc.tipo_mueble,
+            caras,
+            // El área decide en el sitio mixto (30-nov-2026, EVD00057).
+            !esValidador && cambioFalla && falla ? areaFalla : inc.area_responsable
+          )
+        : null;
     return {
       // La ELEGIDA en la ruta del sitio, si la hay (rutas, 5-oct-2026).
       direccion: elegidaDelSitio ?? laCara?.direccion ?? delSitio?.direccion ?? direccion,

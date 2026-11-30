@@ -1751,7 +1751,9 @@ function NuevaInc({ onClose, onSave, preset, unidades, esMKT = false }: Props) {
               l.cat.tipo_mueble,
               l.carasCatalogo?.length
                 ? caras.filter((x) => l.carasCatalogo!.includes(x.vendor_face_id))
-                : caras
+                : caras,
+              // El área decide en el sitio mixto (30-nov-2026, EVD00057).
+              l.cat.area
             );
         return {
           unidad_negocio: un,

@@ -462,13 +462,28 @@ export function ladoAlReclasificar(
  * Fijas", así que el mueble separa el "Adicional dañado" de Digital del de
  * Mantenimiento — y de él salen el folio (EVD/EV) y la regla de duplicados.
  * Si no hay un único valor, null: mejor vacío que inventado.
+ *
+ * `area` (Erik, 30-nov-2026; caso EVD00057 en MX_CM_EV_3368): desde que
+ * «Adicional con grafiti» de pantallas pasó a Mantenimiento (25-nov-2026),
+ * sus dos filas (Fijas y Digital) son de la misma área y el catálogo las
+ * junta en una, la del mueble «Ecovallas Digital»: el Adicional de un sitio
+ * mixto se iba a Digital (folio EVD). Un Adicional o Puerta de un área que
+ * NO es Digital va con las caras impresas del sitio, si las hay y son de
+ * otro mueble (Ecovallas). En Biobox la impresa y la digital comparten
+ * mueble (M4, M5…), así que ahí no cambia nada.
  */
 export function ubicacionSinCara(
   mueble: string | null | undefined,
-  base: { tipo_medio?: string | null; tipo_mueble?: string | null }[]
+  base: { tipo_medio?: string | null; tipo_mueble?: string | null }[],
+  area?: string | null
 ): { medio: string | null; tipo_mueble: string | null } {
   const delMueble = mueble ? base.filter((c) => igual(c.tipo_mueble, mueble)) : [];
-  const fuente = delMueble.length ? delMueble : base;
+  let fuente = delMueble.length ? delMueble : base;
+  if (area && !igual(area, 'digital')) {
+    const impresas = base.filter((c) => !igual(c.tipo_medio, 'digital'));
+    const otroMueble = !mueble || !impresas.some((c) => igual(c.tipo_mueble, mueble));
+    if (impresas.length && otroMueble) fuente = impresas;
+  }
   const unico = (xs: (string | null | undefined)[]) => {
     const u = [...new Set(xs.filter((x): x is string => !!x))];
     return u.length === 1 ? u[0] : null;

@@ -184,6 +184,28 @@ test('Sin cara: medio y mueble salen de las caras del mueble elegido', () => {
   });
 });
 
+// Caso EVD00057 (30-nov-2026): «Adicional con grafiti» de Mantenimiento en un
+// sitio mixto; el catálogo juntó las dos filas en la del mueble Digital.
+test('Elemento de un área que no es Digital va con las caras impresas del sitio mixto', () => {
+  const dig = { tipo_medio: 'Digital', tipo_mueble: 'Ecovallas Digital' };
+  const imp = { tipo_medio: 'Impreso', tipo_mueble: 'Ecovallas Fijas' };
+  assert.deepEqual(ubicacionSinCara('Ecovallas Digital', [imp, imp, dig], 'Mantenimiento'), {
+    medio: 'Impreso', tipo_mueble: 'Ecovallas Fijas',
+  });
+  // De Digital, sigue con la pantalla.
+  assert.deepEqual(ubicacionSinCara('Ecovallas Digital', [imp, imp, dig], 'Digital'), {
+    medio: 'Digital', tipo_mueble: 'Ecovallas Digital',
+  });
+  // Sitio solo de pantallas: no hay impresas, se queda como estaba.
+  assert.deepEqual(ubicacionSinCara('Ecovallas Digital', [dig, dig], 'Mantenimiento'), {
+    medio: 'Digital', tipo_mueble: 'Ecovallas Digital',
+  });
+  // Biobox: impresa y digital comparten mueble; no cambia (medio sin único valor).
+  const bDig = { tipo_medio: 'Digital', tipo_mueble: 'M4' };
+  const bImp = { tipo_medio: 'Impreso', tipo_mueble: 'M4' };
+  assert.deepEqual(ubicacionSinCara('M4', [bDig, bImp], 'Op. Bio Box'), { medio: null, tipo_mueble: 'M4' });
+});
+
 test('Al reclasificar, el lado entra o sale del Adicional y la Puerta', () => {
   assert.equal(ladoAlReclasificar('Norte', 'Adicional dañado'), 'Adicional');
   assert.equal(ladoAlReclasificar(null, 'Puertas / copetes abiertos'), 'Puerta');
