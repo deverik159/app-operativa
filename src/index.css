@@ -54,6 +54,11 @@
        y KML). No es un Tono de tonos.ts: las pantallas lo usan directo con
        var(--st-naranja, #f97316) (NARANJA en helpers.ts). */
     --st-naranja:#f97316;--st-naranja-fondo:#f9731622;--st-naranja-borde:#f9731655;
+    /* Amarillo de «quedan pocos» y «reservada» en Pauta VV (30-nov-2026): el ámbar
+       claro (#a14a02) se confundía con el rojo y se perdía en el tema blanco. */
+    --st-amarillo:#facc15;--st-amarillo-fondo:#facc1522;--st-amarillo-borde:#facc1555;
+    /* Relleno de barras (no texto): amarillo vivo en los dos temas (1-dic-2026). */
+    --st-amarillo-barra:#facc15;
     color-scheme:dark}
 
   /* ---- Tema CLARO "para sol" (24-sep-2026) ----
@@ -93,6 +98,10 @@
          Biobox daba 4.37:1; así da 5.11 (5.46 sobre su tinte, 6.34 sobre
          blanco). Corrección del QA (tema claro/oscuro, 24-sep-2026). */
       --st-naranja:#a53f06;--st-naranja-fondo:#f7ece6;--st-naranja-borde:#e3baa2;
+      /* #8f6b00: 4.9:1 sobre blanco (texto) y bien distinto del rojo y del verde. */
+      --st-amarillo:#8f6b00;--st-amarillo-fondo:#f6efd9;--st-amarillo-borde:#e0cf9a;
+      /* En claro el dorado #8f6b00 no se distinguía en las barras del Plano (Erik, 1-dic-2026). */
+      --st-amarillo-barra:#eab308;
       color-scheme:light}
   }
   :root[data-tema="claro"]{
@@ -120,6 +129,10 @@
     --st-acento:#b43c0b;--st-acento-fondo:#faefea;--st-acento-borde:#e8b7a4;
     /* #a53f06: ver la nota del bloque del @media. */
     --st-naranja:#a53f06;--st-naranja-fondo:#f7ece6;--st-naranja-borde:#e3baa2;
+      /* #8f6b00: 4.9:1 sobre blanco (texto) y bien distinto del rojo y del verde. */
+      --st-amarillo:#8f6b00;--st-amarillo-fondo:#f6efd9;--st-amarillo-borde:#e0cf9a;
+      /* En claro el dorado #8f6b00 no se distinguía en las barras del Plano (Erik, 1-dic-2026). */
+      --st-amarillo-barra:#eab308;
     color-scheme:light}
   /* Oscuro elegido a mano con el teléfono en claro: el :root de arriba ya
      trae la paleta oscura (el bloque del @media no aplica por el :not); solo

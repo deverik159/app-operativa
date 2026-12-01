@@ -62,6 +62,8 @@ const TITULOS: Record<string, string> = {
   pauta_tomas_comprobadas: 'Campaña completa',
   vv_version: 'Pauta VV por programar',
   vv_programada: 'Versión VV programada',
+  // Campaña nueva de Pauta VV (30-nov-2026).
+  vv_campana: 'Campaña nueva en Pauta VV',
   // comp_asignar_analista (23-oct-2026): un aviso por unidad y periodo.
   comp_asignada: 'Campañas asignadas',
   // Fase 3 de Comprobaciones (26-oct-2026): un aviso por destinatario, unidad

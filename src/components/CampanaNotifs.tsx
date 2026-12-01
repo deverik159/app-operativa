@@ -33,6 +33,8 @@ const EVENTOS_OPERACION = new Set([
   'ruta',
   'vv_version',
   'vv_programada',
+  // Campaña nueva de Pauta VV (30-nov-2026).
+  'vv_campana',
   // Comprobaciones (23-oct-2026): «Se te asignaron N campañas».
   'comp_asignada',
   // Fase 3, incremento 2 (26-oct-2026): «N tomas por revisar» a la analista

@@ -20,7 +20,7 @@
 // del mes elegido. Reservar y vender desde aquí es la fase 2.
 // ============================================================
 import { ChevronDown, ChevronRight, LayoutGrid, Sheet, Upload } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { WorkBook } from 'xlsx';
 import { sb } from '../../lib/supabase';
 import { tope } from '../../lib/envios';
@@ -82,34 +82,37 @@ function hoyLocal(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-const nombreEspacio = (e: EspacioVV) => (e.tipo_espacio === 'portico' ? `${e.sitio} ${e.nombre}` : e.clave);
+/** Los pórticos llevan clave y nombre (comercial, 30-nov-2026). */
+const nombreEspacio = (e: EspacioVV) =>
+  e.tipo_espacio === 'portico' ? `${e.clave} · ${e.sitio} ${e.nombre}` : e.clave;
 
 /**
- * Cómo se pinta una celda de la matriz: los colores del calculator (verde
- * libre, rojo por horario, morado convencional) más ámbar para lo apartado,
- * que en la app es una reserva (Erik, 19-oct-2026).
- * Lo ocupado va en tono sólido y lo libre en tinte suave: con los tintes
- * --st-*-borde, en oscuro lo ocupado casi no se distinguía de lo libre
- * (revisión del 19-oct-2026). Así queda a 3.4:1 o más contra lo libre en
- * los dos temas, y la diferencia no depende solo del color.
+ * Cómo se pinta una celda de la matriz. Desde el 30-nov-2026 (comercial)
+ * el color dice la NEGOCIACIÓN: venta, bonificación o intercambio; lo
+ * libre, verde suave. Lo reservado lleva el color de su negociación en
+ * rayas, para distinguirlo de lo confirmado sin otro color más.
+ * Lo ocupado va en tono sólido y lo libre en tinte suave (revisión del
+ * 19-oct-2026): la diferencia con lo libre no depende solo del matiz.
  */
-type TipoCelda = 'libre' | 'ocupada' | 'convencional' | 'reservada';
+type TipoCelda = 'libre' | LineaOcup['negociacion'];
 const COLOR_CELDA: Record<TipoCelda, string> = {
   libre: 'var(--st-verde-fondo)',
-  ocupada: 'var(--st-rojo)',
-  convencional: 'var(--st-morado)',
-  reservada: 'var(--st-ambar)',
+  VENTA: 'var(--st-azul)',
+  BONIFICACION: 'var(--st-morado)',
+  INTERCAMBIO: 'var(--st-naranja)',
 };
 const NOMBRE_TIPO: Record<TipoCelda, string> = {
   libre: 'Disponible',
-  ocupada: 'Ocupado (por horario)',
-  convencional: 'Convencional / anual',
-  reservada: 'Apartado (reservado)',
+  VENTA: 'Venta',
+  BONIFICACION: 'Bonificación',
+  INTERCAMBIO: 'Intercambio',
 };
-const NOMBRE_ESTATUS: Record<LineaOcup['estatus'], string> = {
-  vendida: 'Vendida',
-  reservada: 'Reservada (apartada)',
-  pautada: 'Pautada',
+/** Reservada o confirmada; confirmada = vendida o pautada del plano (Erik, 30-nov-2026). */
+type EstatusMatriz = 'reservada' | 'confirmada';
+const estatusMatriz = (l: LineaOcup): EstatusMatriz => (l.estatus === 'reservada' ? 'reservada' : 'confirmada');
+const NOMBRE_ESTATUS: Record<EstatusMatriz, string> = {
+  reservada: 'Reservada',
+  confirmada: 'Confirmada',
 };
 const NOMBRE_NEG: Record<LineaOcup['negociacion'], string> = {
   VENTA: 'Venta',
@@ -117,17 +120,32 @@ const NOMBRE_NEG: Record<LineaOcup['negociacion'], string> = {
   INTERCAMBIO: 'Intercambio',
 };
 
-/** Manda lo más firme: una venta por horario, luego la convencional, luego lo apartado. */
+/** La línea que manda en la celda: lo confirmado antes que lo reservado; venta, bonificación, intercambio. */
+const ORDEN_NEG: LineaOcup['negociacion'][] = ['VENTA', 'BONIFICACION', 'INTERCAMBIO'];
+function lineaQueManda(c: Celda): LineaOcup | null {
+  if (!c.lineas.length) return null;
+  return [...c.lineas].sort(
+    (a, b) =>
+      (estatusMatriz(a) === 'confirmada' ? 0 : 1) - (estatusMatriz(b) === 'confirmada' ? 0 : 1) ||
+      ORDEN_NEG.indexOf(a.negociacion) - ORDEN_NEG.indexOf(b.negociacion)
+  )[0];
+}
 function tipoCelda(c: Celda): TipoCelda {
-  if (!c.lineas.length) return 'libre';
-  if (c.lineas.some((l) => !l.convencional && l.estatus !== 'reservada')) return 'ocupada';
-  if (c.lineas.some((l) => l.convencional)) return 'convencional';
-  return 'reservada';
+  return lineaQueManda(c)?.negociacion || 'libre';
+}
+/** Fondo de la celda: sólido si está confirmada, en rayas si solo está reservada. */
+function fondoCelda(c: Celda): string {
+  const l = lineaQueManda(c);
+  if (!l) return COLOR_CELDA.libre;
+  const color = COLOR_CELDA[l.negociacion];
+  return estatusMatriz(l) === 'reservada'
+    ? `repeating-linear-gradient(135deg, ${color} 0 4px, var(--panel) 4px 8px)`
+    : color;
 }
 
-/** 'COL 414' o 'San Antonio Norte', como se lee en la matriz. */
+/** 'COL 414' o 'POR_0008 · San Antonio Norte', como se lee en la matriz. */
 const etiquetaMatriz = (e: EspacioVV) =>
-  e.tipo_espacio === 'portico' ? `${e.sitio} ${e.nombre}` : `COL ${e.clave}`;
+  e.tipo_espacio === 'portico' ? `${e.clave} · ${e.sitio} ${e.nombre}` : `COL ${e.clave}`;
 const dosDigitos = (h: number) => String(h).padStart(2, '0');
 
 /** Filas de la matriz que se pintan de entrada con «Todos» (12 sitios de 8 slots). */
@@ -147,16 +165,20 @@ function textoLinea(l: LineaOcup): string[] {
   const dias = l.dias?.length ? ` · ${diasCortos(l.dias)}` : '';
   return [
     `Campaña: ${l.campana}`,
-    `Negociación: ${NOMBRE_NEG[l.negociacion]} · ${NOMBRE_ESTATUS[l.estatus]}`,
+    `Negociación: ${NOMBRE_NEG[l.negociacion]} · ${NOMBRE_ESTATUS[estatusMatriz(l)]}`,
     `${l.inicio} a ${l.fin}${dias} · ${franjasTexto(l.horas)}`,
   ];
 }
 
-/** «Libres»: verde si hay lugar, ámbar si quedan pocos slots, rojo si está llena. */
+/**
+ * «Plano» (antes «Libres»): verde si hay lugar, amarillo si quedan pocos
+ * slots, rojo si está llena. Amarillo y no ámbar desde el 30-nov-2026: en
+ * el tema blanco el ámbar se perdía junto al rojo.
+ */
 type EstadoLibre = 'lugar' | 'pocos' | 'llena';
 const ESTADOS_LIBRE: { k: EstadoLibre; texto: string; color: string }[] = [
   { k: 'lugar', texto: 'Hay lugar', color: 'var(--st-verde)' },
-  { k: 'pocos', texto: 'Quedan pocos', color: 'var(--st-ambar)' },
+  { k: 'pocos', texto: 'Quedan pocos', color: 'var(--st-amarillo-barra)' },
   { k: 'llena', texto: 'Llena', color: 'var(--st-rojo)' },
 ];
 function estadoLibre(libres: number, total: number): EstadoLibre {
@@ -230,8 +252,8 @@ export default function DisponibilidadVV({
   const [hasta, setHasta] = useState(sumarDias(hoy, 6));
   // Filtros de la matriz, los mismos del calculator.
   const [fSitio, setFSitio] = useState('');
-  const [fNeg, setFNeg] = useState('');
-  const [fEst, setFEst] = useState('');
+  // Sin filtro de negociación desde el 30-nov-2026: la negociación la dice el color.
+  const [fEst, setFEst] = useState<'' | EstatusMatriz>('');
   const [ocultarPasadas, setOcultarPasadas] = useState(true);
   const [soloLibres, setSoloLibres] = useState(false);
   const [ocultarConv, setOcultarConv] = useState(false);
@@ -243,7 +265,6 @@ export default function DisponibilidadVV({
   // Estatus y las casillas van plegados en «Más filtros» (revisión 19-oct-2026).
   const [masFiltros, setMasFiltros] = useState(false);
   const filtrosActivos =
-    (fNeg ? 1 : 0) +
     (fEst ? 1 : 0) +
     (ocultarPasadas ? 0 : 1) +
     (soloLibres ? 1 : 0) +
@@ -378,8 +399,8 @@ export default function DisponibilidadVV({
   const yaPaso = ocultarPasadas && rangoOk && hasta < hoy;
   const diasRango = rangoOk ? diasDelRango(desde, hasta).length : 0;
   const lineasFiltradas = useMemo(
-    () => (lineas || []).filter((l) => (!fNeg || l.negociacion === fNeg) && (!fEst || l.estatus === fEst)),
-    [lineas, fNeg, fEst]
+    () => (lineas || []).filter((l) => !fEst || estatusMatriz(l) === fEst),
+    [lineas, fEst]
   );
   const matriz = useMemo(() => {
     if (!lineas || !rangoOk || yaPaso) return null;
@@ -477,28 +498,51 @@ export default function DisponibilidadVV({
           </tr>
         </thead>
         <tbody>
-          {matriz.filas.slice(0, filasVisibles).map((f, i) => (
-            <tr key={`${f.e.clave}-${f.slot}`}>
-              <td style={pegadoIzq}>
-                <b>{etiquetaMatriz(f.e)}</b> · slot {f.slot}
-              </td>
-              {f.celdas.map((c, h) => (
-                <td
-                  key={h}
-                  data-f={i}
-                  data-h={h}
-                  style={{
-                    width: 26,
-                    minWidth: 26,
-                    height: 26,
-                    background: COLOR_CELDA[tipoCelda(c)],
-                    borderRight: '1px solid var(--line)',
-                    borderBottom: '1px solid var(--line)',
-                    cursor: 'pointer',
-                  }}
-                />
-              ))}
-            </tr>
+          {matriz.filas.slice(0, filasVisibles).map((f, i, arr) => (
+            <Fragment key={`${f.e.clave}-${f.slot}`}>
+              {/* Pórticos y columnas divididos (comercial, 30-nov-2026). */}
+              {(i === 0 || arr[i - 1].e.tipo_espacio !== f.e.tipo_espacio) && (
+                <tr>
+                  <td
+                    colSpan={25}
+                    style={{
+                      ...pegadoIzq,
+                      position: 'sticky',
+                      left: 0,
+                      fontSize: 11,
+                      fontWeight: 800,
+                      letterSpacing: '.4px',
+                      color: 'var(--muted)',
+                      background: 'var(--panel)',
+                      padding: '8px',
+                    }}
+                  >
+                    {f.e.tipo_espacio === 'portico' ? 'PÓRTICOS' : 'COLUMNAS'}
+                  </td>
+                </tr>
+              )}
+              <tr>
+                <td style={pegadoIzq}>
+                  <b>{etiquetaMatriz(f.e)}</b> · slot {f.slot}
+                </td>
+                {f.celdas.map((c, h) => (
+                  <td
+                    key={h}
+                    data-f={i}
+                    data-h={h}
+                    style={{
+                      width: 26,
+                      minWidth: 26,
+                      height: 26,
+                      background: fondoCelda(c),
+                      borderRight: '1px solid var(--line)',
+                      borderBottom: '1px solid var(--line)',
+                      cursor: 'pointer',
+                    }}
+                  />
+                ))}
+              </tr>
+            </Fragment>
           ))}
         </tbody>
       </table>
@@ -642,28 +686,66 @@ export default function DisponibilidadVV({
     </div>
   );
 
-  // 11 px (antes 9, ilegible en el teléfono). minmax(0, 1fr): el número
-  // puede salirse a la columna vacía de al lado sin ensanchar la suya, y la
-  // regla sigue alineada con las tiras.
+  // Regla de horas (30-nov-2026, comercial: «distinguir con una regla el
+  // horario»): una marca por hora, el número cada 3 horas y, si hay un
+  // horario elegido, esas horas resaltadas. 11 px; minmax(0, 1fr): el
+  // número puede salirse a la columna de al lado sin ensanchar la suya, y
+  // la regla sigue alineada con las tiras.
   const reglaHoras = (
     <div
       aria-hidden="true"
-      style={{ display: 'grid', gridTemplateColumns: 'repeat(24, minmax(0, 1fr))', fontSize: 11, color: 'var(--muted)' }}
+      style={{ display: 'grid', gridTemplateColumns: 'repeat(24, minmax(0, 1fr))', gap: 1, fontSize: 11, color: 'var(--muted)' }}
     >
-      {Array.from({ length: 24 }, (_, h) => (
-        <span key={h} style={{ textAlign: 'left', whiteSpace: 'nowrap' }}>
-          {h % 6 === 0 ? h : ''}
-        </span>
-      ))}
+      {Array.from({ length: 24 }, (_, h) => {
+        const enHorario = !todoElDia && horasFiltro.includes(h);
+        return (
+          <span
+            key={h}
+            style={{
+              textAlign: 'left',
+              whiteSpace: 'nowrap',
+              borderLeft: `1px solid ${h % 3 === 0 ? 'var(--muted)' : 'var(--line)'}`,
+              paddingLeft: 2,
+              paddingTop: h % 3 === 0 ? 0 : 6,
+              lineHeight: '14px',
+              background: enHorario ? 'var(--st-azul-fondo)' : undefined,
+              color: enHorario ? 'var(--txt)' : undefined,
+              fontWeight: enHorario && h % 3 === 0 ? 700 : undefined,
+            }}
+          >
+            {h % 3 === 0 ? dosDigitos(h) : ''}
+          </span>
+        );
+      })}
     </div>
+  );
+
+  /** Opciones de sitio, pórticos y columnas por separado (comercial, 30-nov-2026). */
+  const opcionesSitio = (
+    <>
+      {(['portico', 'columna'] as const).map((t) => {
+        const deTipo = lista.filter((e) => e.tipo_espacio === t);
+        if (!deTipo.length) return null;
+        return (
+          <optgroup key={t} label={t === 'portico' ? 'Pórticos' : 'Columnas'}>
+            {deTipo.map((e) => (
+              <option key={e.clave} value={e.clave}>
+                {etiquetaMatriz(e)} · {slotsDe[e.clave]} slots
+              </option>
+            ))}
+          </optgroup>
+        );
+      })}
+    </>
   );
 
   return (
     <div>
       <div className="toolbar filtros-pildora" style={{ marginBottom: 10 }}>
         <div className="segmento" role="group" aria-label="Disponibilidad">
+          {/* «Plano» y no «Libres» (comercial, 30-nov-2026). */}
           <button type="button" aria-pressed={vista === 'libres'} onClick={() => setVista('libres')}>
-            Libres
+            Plano
           </button>
           <button type="button" aria-pressed={vista === 'matriz'} onClick={() => setVista('matriz')}>
             Matriz
@@ -783,11 +865,7 @@ export default function DisponibilidadVV({
                   <label htmlFor={uid + 'lsitio'}>Sitio</label>
                   <select id={uid + 'lsitio'} value={lSitio} onChange={(e) => setLSitio(e.target.value)}>
                     <option value="">Todos</option>
-                    {lista.map((e) => (
-                      <option key={e.clave} value={e.clave}>
-                        {etiquetaMatriz(e)} · {slotsDe[e.clave]} slots
-                      </option>
-                    ))}
+                    {opcionesSitio}
                   </select>
                 </div>
                 <div className="field">
@@ -866,19 +944,33 @@ export default function DisponibilidadVV({
               </div>
               <p className="phint" style={{ marginTop: 0 }}>
                 Una hora está libre si algún slot está libre <b>todos</b> los días del rango. Cada espacio toma el color
-                de su hora más llena {todoElDia ? 'del día' : 'dentro del horario'}: verde, hay lugar; ámbar, quedan
-                pocos slots; rojo, llena. Toca un espacio para ver su matriz.
+                de su hora más llena {todoElDia ? 'del día' : 'dentro del horario'}: verde, hay lugar; amarillo, quedan
+                pocos slots; rojo, llena. {todoElDia ? '' : 'En la regla, el horario elegido va resaltado. '}Toca un
+                espacio para ver su matriz.
               </p>
-              {reglaHoras}
               {libresVisibles.length === 0 && (
                 <div className="inc" style={{ marginTop: 6 }}>
                   Ningún espacio con esos filtros.
                 </div>
               )}
               <div style={{ display: 'grid', gap: 8, marginTop: 6 }}>
-                {libresVisibles.map(({ e, n, porHora, porSlot }) => (
+                {libresVisibles.map(({ e, n, porHora, porSlot }, i) => (
+                  <Fragment key={e.clave}>
+                  {/* Pórticos y columnas divididos (comercial, 30-nov-2026). */}
+                  {(i === 0 || libresVisibles[i - 1].e.tipo_espacio !== e.tipo_espacio) && (
+                    <div
+                      style={{
+                        fontSize: 11,
+                        color: 'var(--muted)',
+                        fontWeight: 700,
+                        letterSpacing: '.4px',
+                        marginTop: i === 0 ? 0 : 8,
+                      }}
+                    >
+                      {e.tipo_espacio === 'portico' ? 'PÓRTICOS' : 'COLUMNAS'}
+                    </div>
+                  )}
                   <button
-                    key={e.clave}
                     type="button"
                     className="inc"
                     style={{ textAlign: 'left', width: '100%', cursor: 'pointer', margin: 0 }}
@@ -892,6 +984,7 @@ export default function DisponibilidadVV({
                       <b>{nombreEspacio(e)}</b>
                       <span style={{ color: 'var(--muted)', fontSize: 12 }}>{n} slots</span>
                     </div>
+                    <div style={{ marginTop: 6 }}>{reglaHoras}</div>
                     {tira(porHora, n, todoElDia ? undefined : horasFiltro)}
                     {/* Con un sitio elegido: una barra por slot SOLO con lo libre
                         (Erik, 19-oct-2026: el texto «Con lugar» y las líneas de
@@ -935,6 +1028,7 @@ export default function DisponibilidadVV({
                       </div>
                     )}
                   </button>
+                  </Fragment>
                 ))}
               </div>
             </>
@@ -955,11 +1049,7 @@ export default function DisponibilidadVV({
                     }}
                   >
                     <option value="">Todos</option>
-                    {lista.map((e) => (
-                      <option key={e.clave} value={e.clave}>
-                        {etiquetaMatriz(e)} · {slotsDe[e.clave]} slots
-                      </option>
-                    ))}
+                    {opcionesSitio}
                   </select>
                 </div>
                 {puedeImportar && fSitio && (
@@ -998,35 +1088,18 @@ export default function DisponibilidadVV({
                 <div id={uid + 'masfiltros'}>
                   <div className="row2">
                     <div className="field">
-                      <label htmlFor={uid + 'mneg'}>Negociación</label>
-                      <select
-                        id={uid + 'mneg'}
-                        value={fNeg}
-                        onChange={(e) => {
-                          setFNeg(e.target.value);
-                          setSel(null);
-                        }}
-                      >
-                        <option value="">Todas</option>
-                        <option value="VENTA">Venta</option>
-                        <option value="BONIFICACION">Bonificación</option>
-                        <option value="INTERCAMBIO">Intercambio</option>
-                      </select>
-                    </div>
-                    <div className="field">
                       <label htmlFor={uid + 'mest'}>Estatus</label>
                       <select
                         id={uid + 'mest'}
                         value={fEst}
                         onChange={(e) => {
-                          setFEst(e.target.value);
+                          setFEst(e.target.value as '' | EstatusMatriz);
                           setSel(null);
                         }}
                       >
                         <option value="">Todos</option>
-                        <option value="vendida">Vendida</option>
-                        <option value="reservada">Reservada (apartada)</option>
-                        <option value="pautada">Pautada</option>
+                        <option value="reservada">Reservada</option>
+                        <option value="confirmada">Confirmada</option>
                       </select>
                     </div>
                   </div>
@@ -1100,6 +1173,18 @@ export default function DisponibilidadVV({
                           {NOMBRE_TIPO[k]}
                         </span>
                       ))}
+                      <span className="tag" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <span
+                          style={{
+                            width: 12,
+                            height: 12,
+                            borderRadius: 3,
+                            background: 'repeating-linear-gradient(135deg, var(--muted) 0 3px, var(--panel) 3px 6px)',
+                            border: '1px solid var(--line)',
+                          }}
+                        />
+                        En rayas: reservada
+                      </span>
                     </div>
                     <p className="phint" style={{ marginTop: 0 }}>
                       {conCursor

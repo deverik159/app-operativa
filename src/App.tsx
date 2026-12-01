@@ -1173,7 +1173,7 @@ function Main({
 
   /** Eventos cuyo destino es la Bitácora VV (versión por programar / programada). */
   const esEventoBitacora = (e?: string | null) =>
-    e === 'vv_version' || e === 'vv_programada';
+    e === 'vv_version' || e === 'vv_programada' || e === 'vv_campana';
 
   /** Eventos de Aviso NUC (fuera de línea, en línea). */
   const esEventoNuc = (e?: string | null) => !!e && e.startsWith('nuc_');

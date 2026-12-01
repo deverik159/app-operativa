@@ -84,16 +84,23 @@ type Campana = {
   fecha_fin: string;
   mediamonitor: boolean;
   espec_tomas: string | null;
+  /** Campo nuevo del alta (comercial, 30-nov-2026). */
+  observaciones?: string | null;
   estatus: string;
   creada_por: string;
 };
+
+/** Reservada o confirmada (30-nov-2026): por ahora es un dato de la pauta; no aparta el slot del plano. */
+type EstatusVenta = 'reservada' | 'confirmada';
 
 type Pauta = {
   id: number;
   campana_id: number;
   espacio_clave: string;
-  tipo_venta: string;
-  version: string;
+  /** VENTA, BONIFICACION o INTERCAMBIO; vacío solo si está reservada. */
+  tipo_venta: string | null;
+  /** Vacía hasta «Agregar versión» (30-nov-2026). */
+  version: string | null;
   inicio: string;
   fin: string;
   horario_lv: string;
@@ -101,7 +108,67 @@ type Pauta = {
   testigos: boolean;
   observaciones: string | null;
   estatus: string;
+  estatus_venta: EstatusVenta;
+  /** Días elegidos (0 = lunes … 6 = domingo); null = todos los de la vigencia. */
+  dias: number[] | null;
 };
+
+// Tipo de venta: las tres negociaciones del plano (antes VENTA o BONUS).
+const TIPOS_VENTA: { v: string; l: string }[] = [
+  { v: 'VENTA', l: 'Venta' },
+  { v: 'BONIFICACION', l: 'Bonificación' },
+  { v: 'INTERCAMBIO', l: 'Intercambio' },
+];
+const nombreTipo = (t: string | null) =>
+  t ? TIPOS_VENTA.find((x) => x.v === t)?.l || t : 'Sin tipo';
+const ESTATUS_VENTA: Record<EstatusVenta, { l: string; c: string; bg: string }> = {
+  reservada: { l: 'Reservada', c: 'var(--st-amarillo)', bg: 'var(--st-amarillo-fondo)' },
+  confirmada: { l: 'Confirmada', c: 'var(--st-azul)', bg: 'var(--st-azul-fondo)' },
+};
+const textoVersion = (v: string | null) => v ?? 'Sin versión';
+
+/** Una pauta confirmada necesita el tipo; una reservada puede ir sin él. */
+function errorVenta(estatus: EstatusVenta, tipo: string): string | null {
+  if (estatus === 'confirmada' && !tipo)
+    return 'Una pauta confirmada necesita el tipo: Venta, Bonificación o Intercambio.';
+  return null;
+}
+
+/** Estatus y tipo, juntos en los tres formularios de pauta. */
+function CamposVenta({
+  estatus,
+  tipo,
+  onEstatus,
+  onTipo,
+}: {
+  estatus: EstatusVenta;
+  tipo: string;
+  onEstatus: (e: EstatusVenta) => void;
+  onTipo: (t: string) => void;
+}) {
+  return (
+    <div className="row2">
+      <div className="field">
+        <label>Estatus</label>
+        <select value={estatus} onChange={(e) => onEstatus(e.target.value as EstatusVenta)}>
+          <option value="reservada">Reservada</option>
+          <option value="confirmada">Confirmada</option>
+        </select>
+      </div>
+      <div className="field">
+        <label>Tipo{estatus === 'reservada' ? ' (opcional)' : ''}</label>
+        <select value={tipo} onChange={(e) => onTipo(e.target.value)}>
+          <option value="">{estatus === 'reservada' ? 'Sin tipo todavía' : '— elige —'}</option>
+          {TIPOS_VENTA.map((t) => (
+            <option key={t.v} value={t.v}>
+              {t.l}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+}
 
 type Hist = {
   id: number;
@@ -150,6 +217,30 @@ function diasEnRango(inicio: string, fin: string): Set<number> {
     d.setDate(d.getDate() + 1);
   }
   return s;
+}
+
+/**
+ * Días que de verdad lleva la pauta: los que toca la vigencia, limitados a
+ * los elegidos (null = todos). Comercial pidió no amarrar los días a la
+ * vigencia: en un mes puede ir solo lunes, miércoles y viernes (30-nov-2026).
+ */
+function diasEfectivos(inicio: string, fin: string, elegidos: number[] | null): Set<number> {
+  const s = diasEnRango(inicio, fin);
+  if (!elegidos) return s;
+  return new Set([...s].filter((d) => elegidos.includes(d)));
+}
+
+/** Lo que se guarda en vv_pautas.dias: null si van todos los días de la vigencia. */
+function diasAGuardar(inicio: string, fin: string, elegidos: number[] | null): number[] | null {
+  if (!elegidos) return null;
+  const rango = diasEnRango(inicio, fin);
+  const efectivos = [...diasEfectivos(inicio, fin, elegidos)].sort((a, b) => a - b);
+  return efectivos.length === rango.size ? null : efectivos;
+}
+
+/** [0, 2, 4] → 'LUN, MIE, VIE' (solo cuando no son todos). */
+function textoDias(dias: number[] | null): string {
+  return dias ? dias.map((d) => DIAS_SEMANA[d]).join(', ') : '';
 }
 
 /** De franjas marcadas al texto del formato. Contiguas se colapsan. */
@@ -201,11 +292,14 @@ function textoAHoras(texto: string): number[] {
 function textosHorario(
   inicio: string,
   fin: string,
+  diasSel: number[] | null,
   horasLV: number[],
   horasSD: number[],
   sdIgual: boolean
 ): { error?: string; lv: string; sd: string } {
-  const dias = diasEnRango(inicio, fin);
+  const dias = diasEfectivos(inicio, fin, diasSel);
+  if (inicio && fin && fin >= inicio && dias.size === 0)
+    return { error: 'Elige al menos un día de la semana.', lv: '', sd: '' };
   const hayLV = [0, 1, 2, 3, 4].some((d) => dias.has(d));
   const haySD = dias.has(5) || dias.has(6);
   const sdHereda = hayLV && sdIgual;
@@ -337,9 +431,12 @@ function aplicoATodas(accion: string, tocadas: unknown[] | null, esperadas: numb
   return false;
 }
 
-/** Nombre presentable de un espacio: '414 (A)' o 'San Antonio Norte'. */
+/**
+ * Nombre presentable de un espacio: '414' o 'POR_0008 · San Antonio Norte'.
+ * Los pórticos llevan clave y nombre (comercial, 30-nov-2026).
+ */
 function nombreEspacio(e: Espacio): string {
-  if (e.tipo_espacio === 'portico') return `${e.sitio} ${e.nombre}`;
+  if (e.tipo_espacio === 'portico') return `${e.clave} · ${e.sitio} ${e.nombre}`;
   return e.clave;
 }
 
@@ -359,8 +456,10 @@ const DOS_LINEAS: React.CSSProperties = {
  */
 type Grupo = {
   key: string;
-  version: string;
-  tipo_venta: string;
+  version: string | null;
+  tipo_venta: string | null;
+  estatus_venta: EstatusVenta;
+  dias: number[] | null;
   inicio: string;
   fin: string;
   horario_lv: string;
@@ -374,7 +473,16 @@ type Grupo = {
 function agrupar(pautas: Pauta[]): Grupo[] {
   const m = new Map<string, Grupo>();
   pautas.forEach((p) => {
-    const key = [p.version, p.tipo_venta, p.inicio, p.fin, p.horario_lv, p.horario_sd].join('|');
+    const key = [
+      p.version ?? '∅',
+      p.tipo_venta ?? '∅',
+      p.estatus_venta,
+      (p.dias || []).join(','),
+      p.inicio,
+      p.fin,
+      p.horario_lv,
+      p.horario_sd,
+    ].join('|');
     const g = m.get(key);
     if (g) {
       g.filas.push(p);
@@ -384,6 +492,8 @@ function agrupar(pautas: Pauta[]): Grupo[] {
         key,
         version: p.version,
         tipo_venta: p.tipo_venta,
+        estatus_venta: p.estatus_venta,
+        dias: p.dias,
         inicio: p.inicio,
         fin: p.fin,
         horario_lv: p.horario_lv,
@@ -396,10 +506,11 @@ function agrupar(pautas: Pauta[]): Grupo[] {
     }
   });
   // Vigencia más reciente arriba; a igual inicio, por orden alfabético del
-  // tipo (BONUS antes que VENTA). Ojo: el primero es el que precargan
-  // «Agregar pauta» y «Pauta por espacio».
+  // tipo (BONIFICACION antes que VENTA). Ojo: el primero es el que precarga
+  // «Agregar pauta».
   return [...m.values()].sort(
-    (a, b) => b.inicio.localeCompare(a.inicio) || a.tipo_venta.localeCompare(b.tipo_venta)
+    (a, b) =>
+      b.inicio.localeCompare(a.inicio) || (a.tipo_venta || '').localeCompare(b.tipo_venta || '')
   );
 }
 
@@ -411,6 +522,8 @@ function agrupar(pautas: Pauta[]): Grupo[] {
 function SelectorHorario({
   inicio,
   fin,
+  diasSel,
+  onDias,
   horasLV,
   horasSD,
   sdIgual,
@@ -420,6 +533,9 @@ function SelectorHorario({
 }: {
   inicio: string;
   fin: string;
+  /** Días elegidos; null = todos los que toca la vigencia. */
+  diasSel: number[] | null;
+  onDias: React.Dispatch<React.SetStateAction<number[] | null>>;
   horasLV: number[];
   horasSD: number[];
   sdIgual: boolean;
@@ -427,35 +543,59 @@ function SelectorHorario({
   onSD: (h: number[]) => void;
   onSdIgual: (v: boolean) => void;
 }) {
-  const dias = diasEnRango(inicio, fin);
+  const rango = diasEnRango(inicio, fin);
+  const dias = diasEfectivos(inicio, fin, diasSel);
   const hayLV = [0, 1, 2, 3, 4].some((d) => dias.has(d));
   const haySD = dias.has(5) || dias.has(6);
+  // Ya no se bloquean (30-nov-2026): dentro de la vigencia se puede quitar
+  // cualquier día. Si quedan todos, se guarda como «todos» (null).
+  // Sobre el valor más reciente: dos toques seguidos no se pisan.
+  const toggleDia = (i: number) =>
+    onDias((prev) => {
+      const base = prev ? prev.filter((d) => rango.has(d)) : [...rango];
+      const nuevo = base.includes(i) ? base.filter((d) => d !== i) : [...base, i];
+      return nuevo.length === rango.size ? null : nuevo.sort((a, b) => a - b);
+    });
   return (
     <>
       <div className="field">
-        <label>Días que cubre la vigencia</label>
+        <label>Días de la semana</label>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {DIAS_SEMANA.map((d, i) => {
+            const posible = rango.has(i);
             const activo = dias.has(i);
             return (
-              <span
+              <button
                 key={d}
+                type="button"
+                disabled={!posible}
+                aria-pressed={activo}
+                onClick={() => toggleDia(i)}
+                title={posible ? undefined : 'La vigencia no toca este día'}
                 style={{
+                  minHeight: 40,
+                  minWidth: 48,
                   padding: '6px 11px',
                   borderRadius: 8,
                   fontSize: 12,
                   fontWeight: 700,
+                  cursor: posible ? 'pointer' : 'default',
                   border: '1px solid ' + (activo ? 'var(--accent)' : 'var(--line)'),
                   background: activo ? 'var(--accent)' : 'transparent',
                   color: activo ? 'var(--sobre-acento)' : 'var(--muted)',
-                  opacity: activo ? 1 : 0.55,
+                  opacity: posible ? 1 : 0.4,
                 }}
               >
                 {d}
-              </span>
+              </button>
             );
           })}
         </div>
+        {rango.size > 1 && (
+          <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
+            Toca un día para quitarlo; por ejemplo, solo lunes, miércoles y viernes.
+          </div>
+        )}
       </div>
 
       {hayLV && (
@@ -494,11 +634,12 @@ type CampForm = {
   fecha_fin: string;
   mediamonitor: boolean;
   espec_tomas: string;
+  observaciones: string;
 };
 
 const CAMP_VACIA: CampForm = {
   cliente: '', nombre: '', vendedor: '', administrador: '', quantum: '',
-  fecha_inicio: '', fecha_fin: '', mediamonitor: false, espec_tomas: '',
+  fecha_inicio: '', fecha_fin: '', mediamonitor: false, espec_tomas: '', observaciones: '',
 };
 
 function BitacoraVVView({
@@ -518,6 +659,8 @@ function BitacoraVVView({
   const [campanas, setCampanas] = useState<Campana[]>([]);
   const [pautas, setPautas] = useState<Pauta[]>([]);
   const [artes, setArtes] = useState<Arte[]>([]);
+  /** Catálogo para el desplegable de vendedor (vv_vendedores, 30-nov-2026). */
+  const [vendedores, setVendedores] = useState<string[]>([]);
   const [cargando, setCargando] = useState(true);
   const [err, setErr] = useState('');
 
@@ -538,12 +681,16 @@ function BitacoraVVView({
 
   const cargar = useCallback(async () => {
     setErr('');
-    const [re, rc, rp, ra] = await Promise.all([
+    const [re, rc, rp, ra, rv] = await Promise.all([
       sb.from('vv_espacios').select('*').eq('activo', true).order('clave'),
       sb.from('vv_campanas').select('*').order('fecha_inicio', { ascending: false }),
       sb.from('vv_pautas').select('*').order('inicio'),
       sb.from('vv_artes').select('*').order('version').order('etiqueta'),
+      sb.from('vv_vendedores').select('nombre').eq('activo', true).order('nombre'),
     ]);
+    // El catálogo de vendedores no tumba la vista: sin él, el campo queda
+    // como texto libre.
+    if (!rv.error) setVendedores(((rv.data as { nombre: string }[]) || []).map((v) => v.nombre));
     const e = re.error || rc.error || rp.error || ra.error;
     if (e) {
       // Con mala señal se CONSERVA lo que ya estaba: vaciar las listas en
@@ -554,7 +701,15 @@ function BitacoraVVView({
     }
     setEspacios((re.data as Espacio[]) || []);
     setCampanas((rc.data as Campana[]) || []);
-    setPautas((rp.data as Pauta[]) || []);
+    // Sin la migración del 30-nov-2026 las filas no traen estatus de venta
+    // ni días: se leen como confirmadas y de todos los días.
+    setPautas(
+      ((rp.data as Pauta[]) || []).map((p) => ({
+        ...p,
+        estatus_venta: p.estatus_venta ?? 'confirmada',
+        dias: p.dias ?? null,
+      }))
+    );
     setArtes((ra.data as Arte[]) || []);
     setCargando(false);
   }, []);
@@ -635,6 +790,7 @@ function BitacoraVVView({
       fecha_fin: f.fecha_fin,
       mediamonitor: f.mediamonitor,
       espec_tomas: f.espec_tomas.trim() || null,
+      observaciones: f.observaciones.trim() || null,
     };
     // Si falla, la ventana se queda abierta con lo capturado para
     // reintentar: cerrarla tiraba todo lo escrito.
@@ -709,19 +865,21 @@ function BitacoraVVView({
     return ((data as unknown as (Pauta & { vv_campanas: { cliente: string; nombre: string } | null })[]) || [])
       .map(
         (p) =>
-          `· ${p.espacio_clave}: ${p.vv_campanas?.nombre || 'otra campaña'} (${p.version}) ${fechaCorta(p.inicio)}–${fechaCorta(p.fin)}`
+          `· ${p.espacio_clave}: ${p.vv_campanas?.nombre || 'otra campaña'} (${textoVersion(p.version)}) ${fechaCorta(p.inicio)}–${fechaCorta(p.fin)}`
       );
   };
 
   // ------------------------------------------------------------
   // Alta de pauta (un renglón por espacio elegido)
   // ------------------------------------------------------------
+  // Desde el 30-nov-2026 el alta ya no pide versión (nombre del arte) ni
+  // testigos: lleva estatus (reservada o confirmada), tipo y días. La
+  // versión se pone después con «Agregar versión».
   const [nf, setNf] = useState({
-    version: '',
-    tipo_venta: 'VENTA',
+    estatus_venta: 'reservada' as EstatusVenta,
+    tipo_venta: '',
     inicio: '',
     fin: '',
-    testigos: false,
     observaciones: '',
     claves: [] as string[],
   });
@@ -730,62 +888,37 @@ function BitacoraVVView({
   const [horasLV, setHorasLV] = useState<number[]>([...TODAS_LAS_HORAS]);
   const [horasSD, setHorasSD] = useState<number[]>([...TODAS_LAS_HORAS]);
   const [sdIgual, setSdIgual] = useState(true);
+  /** Días elegidos dentro de la vigencia; null = todos. */
+  const [diasSel, setDiasSel] = useState<number[] | null>(null);
 
   /**
    * El alta arranca precargada con la vigencia MÁS RECIENTE de la campaña
-   * (ids, fechas y horario): casi nunca cambian, y el caso típico —agregar
-   * dos o tres ids como BONUS con todo igual— queda en ajustar la
-   * selección y escribir la versión (Erik, 22-sep-2026). Sin pautas
-   * previas, los defaults de siempre.
+   * (ids, fechas, días y horario): casi nunca cambian (Erik, 22-sep-2026).
+   * Sin pautas previas, los defaults de siempre.
    */
   const abrirAddPauta = () => {
     if (!campana) return;
     const ultima = grupos[0]; // agrupar() ordena por inicio descendente
     setNf({
-      version: '',
-      tipo_venta: 'VENTA',
+      estatus_venta: 'reservada',
+      tipo_venta: '',
       inicio: ultima ? ultima.inicio : campana.fecha_inicio,
       fin: ultima ? ultima.fin : campana.fecha_fin,
-      testigos: ultima ? ultima.testigos : false,
       observaciones: '',
       claves: ultima ? ultima.filas.map((f) => f.espacio_clave) : [],
     });
+    setDiasSel(ultima ? ultima.dias : null);
     setHorasLV(ultima ? textoAHoras(ultima.horario_lv) : [...TODAS_LAS_HORAS]);
     setHorasSD(ultima ? textoAHoras(ultima.horario_sd) : [...TODAS_LAS_HORAS]);
     setSdIgual(ultima ? ultima.horario_sd.trim() === ultima.horario_lv.trim() : true);
     setAddPauta(true);
   };
 
-  /**
-   * "Siguiente versión": el patrón real de las bitácoras (Amazon: R1 del
-   * 1-7 jun, AUDIFONOS/CAJA/GORRA del 9-23, otra más del 24-29 a 24HRS).
-   * Son periodos consecutivos sobre LOS MISMOS espacios, a veces con
-   * brecha entre fechas y horario distinto — no un corte a media vigencia
-   * (eso es "Cambiar versión"). Se abre el alta precargada con los
-   * espacios y horarios del grupo, empezando el día siguiente a su fin.
-   */
-  const abrirSiguienteVersion = (g: Grupo) => {
-    if (!campana) return;
-    const siguiente = sumarDias(g.fin, 1);
-    setNf({
-      version: '',
-      tipo_venta: g.tipo_venta,
-      inicio: siguiente <= campana.fecha_fin ? siguiente : campana.fecha_fin,
-      fin: campana.fecha_fin,
-      testigos: g.testigos,
-      observaciones: '',
-      claves: g.filas.map((f) => f.espacio_clave),
-    });
-    setHorasLV(textoAHoras(g.horario_lv));
-    setHorasSD(textoAHoras(g.horario_sd));
-    setSdIgual(g.horario_sd.trim() === g.horario_lv.trim());
-    setAddPauta(true);
-  };
-
   const guardarPauta = async () => {
     if (!campana) return;
-    if (!nf.version.trim()) return alert('Falta la versión (nombre del arte).');
     if (!nf.claves.length) return alert('Elige al menos un espacio.');
+    const ev = errorVenta(nf.estatus_venta, nf.tipo_venta);
+    if (ev) return alert(ev);
     if (!nf.inicio || !nf.fin || nf.fin < nf.inicio)
       return alert('Revisa la vigencia: fin no puede ser antes del inicio.');
     if (nf.inicio < campana.fecha_inicio || nf.fin > campana.fecha_fin)
@@ -794,8 +927,8 @@ function BitacoraVVView({
       );
 
     // El horario sale de las franjas, y solo el que aplica según los días
-    // que toca la vigencia (una pauta de fin de semana no lleva L-V).
-    const th = textosHorario(nf.inicio, nf.fin, horasLV, horasSD, sdIgual);
+    // elegidos (una pauta de fin de semana no lleva L-V).
+    const th = textosHorario(nf.inicio, nf.fin, diasSel, horasLV, horasSD, sdIgual);
     if (th.error) return alert(th.error);
     const textoLV = th.lv;
     const textoSD = th.sd;
@@ -814,13 +947,14 @@ function BitacoraVVView({
     const filas = nf.claves.map((clave) => ({
       campana_id: campana.id,
       espacio_clave: clave,
-      tipo_venta: nf.tipo_venta,
-      version: nf.version.trim(),
+      estatus_venta: nf.estatus_venta,
+      tipo_venta: nf.tipo_venta || null,
+      version: null,
       inicio: nf.inicio,
       fin: nf.fin,
+      dias: diasAGuardar(nf.inicio, nf.fin, diasSel),
       horario_lv: textoLV,
       horario_sd: textoSD,
-      testigos: nf.testigos,
       observaciones: nf.observaciones.trim() || null,
       creada_por: email,
     }));
@@ -840,7 +974,15 @@ function BitacoraVVView({
   // ------------------------------------------------------------
   // Vista de la lista: campañas, «Hoy al aire» o la disponibilidad por
   // slot (DisponibilidadVV, fase 1 del 19-oct-2026).
-  const [vista, setVista] = useState<'campanas' | 'aire' | 'disponibilidad'>('campanas');
+  // Desde el 30-nov-2026 se entra a Disponibilidad (es la primera pestaña);
+  // al tocar un aviso de la Bitácora se va a Campañas, que es donde está
+  // lo que avisa.
+  const [vista, setVista] = useState<'campanas' | 'aire' | 'disponibilidad'>(
+    recargarSignal > 0 ? 'campanas' : 'disponibilidad'
+  );
+  useEffect(() => {
+    if (recargarSignal > 0) setVista('campanas');
+  }, [recargarSignal]);
   const vistaAire = vista === 'aire';
   const [fechaAire, setFechaAire] = useState(hoyLocal());
 
@@ -849,11 +991,15 @@ function BitacoraVVView({
     const activas = new Map(
       campanas.filter((c) => c.estatus === 'activa').map((c) => [c.id, c])
     );
+    // Día de la semana de la fecha (0 = lunes): una pauta con días elegidos
+    // solo está al aire esos días.
+    const diaSemana = (new Date(f + 'T12:00:00').getDay() + 6) % 7;
     const m = new Map<string, { c: Campana; p: Pauta }[]>();
     pautas.forEach((p) => {
       const c = activas.get(p.campana_id);
       if (!c || p.estatus === 'cerrada') return;
       if (p.inicio > f || p.fin < f) return;
+      if (p.dias && !p.dias.includes(diaSemana)) return;
       const arr = m.get(p.espacio_clave) || [];
       arr.push({ c, p });
       m.set(p.espacio_clave, arr);
@@ -920,11 +1066,12 @@ function BitacoraVVView({
       ['FECHA INICIO', c.fecha_inicio, '', 'FECHA FIN', c.fecha_fin],
       ['MEDIAMONITOR', c.mediamonitor ? 'SI' : 'NO', '', 'QUANTUM', c.quantum || ''],
       ['ESPECIFICACIONES DE TOMAS', c.espec_tomas || ''],
+      ['OBSERVACIONES', c.observaciones || ''],
       [],
       [
-        'ID COLUMNA', 'TIPO', 'UBICACIÓN', 'CAMPAÑA', 'TIPO (VENTA O BONUS)',
-        'VERSION', 'INICIO', 'FIN', 'HORARIO LUNES A VIERNES',
-        'HORARIO SABADO Y DOMINGO', 'TESTIGOS', 'OBSERVACIONES', 'ESTATUS',
+        'ID COLUMNA', 'TIPO', 'UBICACIÓN', 'CAMPAÑA', 'ESTATUS', 'TIPO DE VENTA',
+        'VERSION', 'INICIO', 'FIN', 'DÍAS', 'HORARIO LUNES A VIERNES',
+        'HORARIO SABADO Y DOMINGO', 'OBSERVACIONES', 'PROGRAMACIÓN',
       ],
       ...filas.map((p) => {
         const e = porClave[p.espacio_clave];
@@ -933,13 +1080,14 @@ function BitacoraVVView({
           e ? (e.tipo_espacio === 'portico' ? 'PÓRTICO' : e.tipo || '') : '',
           e ? (e.tipo_espacio === 'portico' ? `${e.sitio} ${e.nombre}` : e.tramo || '') : '',
           c.nombre,
-          p.tipo_venta,
-          p.version,
+          ESTATUS_VENTA[p.estatus_venta]?.l.toUpperCase() || p.estatus_venta,
+          p.tipo_venta || '',
+          p.version || '',
           p.inicio,
           p.fin,
+          textoDias(p.dias) || 'TODOS',
           p.horario_lv,
           p.horario_sd,
-          p.testigos ? 'SI' : 'NO',
           p.observaciones || '',
           EST_PAUTA[p.estatus]?.l || p.estatus,
         ];
@@ -947,9 +1095,9 @@ function BitacoraVVView({
     ];
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     ws['!cols'] = [
-      { wch: 12 }, { wch: 9 }, { wch: 16 }, { wch: 24 }, { wch: 12 },
-      { wch: 30 }, { wch: 11 }, { wch: 11 }, { wch: 24 }, { wch: 24 },
-      { wch: 9 }, { wch: 34 }, { wch: 14 },
+      { wch: 12 }, { wch: 9 }, { wch: 16 }, { wch: 24 }, { wch: 12 }, { wch: 14 },
+      { wch: 30 }, { wch: 11 }, { wch: 11 }, { wch: 16 }, { wch: 24 }, { wch: 24 },
+      { wch: 34 }, { wch: 14 },
     ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'BITACORA');
@@ -965,10 +1113,10 @@ function BitacoraVVView({
   // ------------------------------------------------------------
   const [full, setFull] = useState<null | {
     versiones: string;
+    estatus_venta: EstatusVenta;
     tipo_venta: string;
     inicio: string;
     fin: string;
-    testigos: boolean;
     incluirPorticos: boolean;
     versionPorticos: string;
     asignacion: Record<string, string> | null;
@@ -978,14 +1126,15 @@ function BitacoraVVView({
     if (!campana) return;
     setFull({
       versiones: '',
+      estatus_venta: 'confirmada',
       tipo_venta: 'VENTA',
       inicio: campana.fecha_inicio,
       fin: campana.fecha_fin,
-      testigos: false,
       incluirPorticos: true,
       versionPorticos: '',
       asignacion: null,
     });
+    setDiasSel(null);
     setHorasLV([...TODAS_LAS_HORAS]);
     setHorasSD([...TODAS_LAS_HORAS]);
     setSdIgual(true);
@@ -1029,7 +1178,9 @@ function BitacoraVVView({
       return alert(
         `La vigencia debe caer dentro de la campaña (${fechaCorta(campana.fecha_inicio)} – ${fechaCorta(campana.fecha_fin)}).`
       );
-    const th = textosHorario(full.inicio, full.fin, horasLV, horasSD, sdIgual);
+    const ev = errorVenta(full.estatus_venta, full.tipo_venta);
+    if (ev) return alert(ev);
+    const th = textosHorario(full.inicio, full.fin, diasSel, horasLV, horasSD, sdIgual);
     if (th.error) return alert(th.error);
 
     const claves = Object.keys(full.asignacion);
@@ -1047,13 +1198,14 @@ function BitacoraVVView({
     const filas = claves.map((clave) => ({
       campana_id: campana.id,
       espacio_clave: clave,
-      tipo_venta: full.tipo_venta,
+      estatus_venta: full.estatus_venta,
+      tipo_venta: full.tipo_venta || null,
       version: full.asignacion![clave],
       inicio: full.inicio,
       fin: full.fin,
+      dias: diasAGuardar(full.inicio, full.fin, diasSel),
       horario_lv: th.lv,
       horario_sd: th.sd,
-      testigos: full.testigos,
       observaciones: null,
       creada_por: email,
     }));
@@ -1075,9 +1227,10 @@ function BitacoraVVView({
   // ------------------------------------------------------------
   const [ppe, setPpe] = useState<null | {
     clave: string;
+    /** Opcional desde el 30-nov-2026: se puede poner después con «Agregar versión». */
     version: string;
+    estatus_venta: EstatusVenta;
     tipo_venta: string;
-    testigos: boolean;
     inicio: string;
     fin: string;
   }>(null);
@@ -1086,12 +1239,13 @@ function BitacoraVVView({
     if (!campana) return;
     setPpe({
       clave: '',
-      version: grupos[0]?.version || '',
-      tipo_venta: 'VENTA',
-      testigos: grupos[0]?.testigos || false,
+      version: '',
+      estatus_venta: 'reservada',
+      tipo_venta: '',
       inicio: campana.fecha_inicio,
       fin: campana.fecha_fin,
     });
+    setDiasSel(null);
     setHorasLV([...TODAS_LAS_HORAS]);
     setHorasSD([...TODAS_LAS_HORAS]);
     setSdIgual(true);
@@ -1108,14 +1262,15 @@ function BitacoraVVView({
   const guardarPeriodo = async () => {
     if (!campana || !ppe) return;
     if (!ppe.clave) return alert('Elige el espacio.');
-    if (!ppe.version.trim()) return alert('Falta la versión.');
+    const ev = errorVenta(ppe.estatus_venta, ppe.tipo_venta);
+    if (ev) return alert(ev);
     if (!ppe.inicio || !ppe.fin || ppe.fin < ppe.inicio)
       return alert('Revisa la vigencia: fin no puede ser antes del inicio.');
     if (ppe.inicio < campana.fecha_inicio || ppe.fin > campana.fecha_fin)
       return alert(
         `La vigencia debe caer dentro de la campaña (${fechaCorta(campana.fecha_inicio)} – ${fechaCorta(campana.fecha_fin)}).`
       );
-    const th = textosHorario(ppe.inicio, ppe.fin, horasLV, horasSD, sdIgual);
+    const th = textosHorario(ppe.inicio, ppe.fin, diasSel, horasLV, horasSD, sdIgual);
     if (th.error) return alert(th.error);
 
     setGuardando(true);
@@ -1132,13 +1287,14 @@ function BitacoraVVView({
     const { error } = await sb.from('vv_pautas').insert({
       campana_id: campana.id,
       espacio_clave: ppe.clave,
-      tipo_venta: ppe.tipo_venta,
-      version: ppe.version.trim(),
+      estatus_venta: ppe.estatus_venta,
+      tipo_venta: ppe.tipo_venta || null,
+      version: ppe.version.trim() || null,
       inicio: ppe.inicio,
       fin: ppe.fin,
+      dias: diasAGuardar(ppe.inicio, ppe.fin, diasSel),
       horario_lv: th.lv,
       horario_sd: th.sd,
-      testigos: ppe.testigos,
       observaciones: null,
       creada_por: email,
     }).abortSignal(tope(30000));
@@ -1171,18 +1327,36 @@ function BitacoraVVView({
   // Cambio de versión: cierra la vigencia anterior y abre la nueva.
   // Los mismos espacios, mismo horario; solo cambian versión y fechas.
   // ------------------------------------------------------------
-  const [cv, setCv] = useState({ version: '', desde: '' });
+  // Desde el 30-nov-2026 se eligen los espacios de la pauta que cambian
+  // (comercial): los demás siguen con su versión toda la vigencia. Si el
+  // cambio es desde el primer día, no se corta nada: se cambia la versión.
+  const [cv, setCv] = useState({ version: '', desde: '', claves: [] as string[] });
 
   const guardarCambioVersion = async () => {
     if (!campana || !cambioDe) return;
     const g = cambioDe;
     if (!cv.version.trim()) return alert('Falta la versión nueva.');
-    if (!cv.desde || cv.desde <= g.inicio || cv.desde > g.fin)
+    if (!cv.claves.length) return alert('Elige al menos un espacio para la versión nueva.');
+    if (!cv.desde || cv.desde < g.inicio || cv.desde > g.fin)
       return alert(
-        `La fecha de cambio debe caer dentro de la vigencia actual (después del ${fechaCorta(g.inicio)} y hasta el ${fechaCorta(g.fin)}).`
+        `La fecha de cambio debe caer dentro de la vigencia actual (${fechaCorta(g.inicio)} – ${fechaCorta(g.fin)}).`
       );
+    const elegidas = g.filas.filter((f) => cv.claves.includes(f.espacio_clave));
     setGuardando(true);
-    const ids = g.filas.map((f) => f.id);
+    if (cv.desde === g.inicio) {
+      // Desde el primer día: misma fila, versión nueva, otra vez por programar.
+      const { data, error } = await sb
+        .from('vv_pautas')
+        .update({ version: cv.version.trim(), estatus: 'por_programar' })
+        .in('id', elegidas.map((f) => f.id))
+        .select('id').abortSignal(tope(30000));
+      if (error) alert('No se pudo cambiar la versión: ' + motivoRed(error));
+      else if (aplicoATodas('cambiar la versión', data, elegidas.length)) setCambioDe(null);
+      setGuardando(false);
+      cargar();
+      return;
+    }
+    const ids = elegidas.map((f) => f.id);
     // 1) La vigencia vieja termina el día ANTERIOR al cambio.
     const { data: cortadas, error: e1 } = await sb
       .from('vv_pautas')
@@ -1204,13 +1378,15 @@ function BitacoraVVView({
       return;
     }
     // 2) Nace la nueva, por programar. El historial lo firma el trigger.
-    const filas = g.filas.filter((f) => idsCortados.has(f.id)).map((f) => ({
+    const filas = elegidas.filter((f) => idsCortados.has(f.id)).map((f) => ({
       campana_id: campana.id,
       espacio_clave: f.espacio_clave,
+      estatus_venta: f.estatus_venta,
       tipo_venta: f.tipo_venta,
       version: cv.version.trim(),
       inicio: cv.desde,
       fin: g.fin,
+      dias: f.dias,
       horario_lv: f.horario_lv,
       horario_sd: f.horario_sd,
       testigos: f.testigos,
@@ -1224,7 +1400,44 @@ function BitacoraVVView({
     cargar();
   };
 
+  // ------------------------------------------------------------
+  // «Agregar versión» (30-nov-2026, sustituye a «Siguiente versión»): la
+  // pauta se captura sin versión y aquí se le pone el nombre del arte a
+  // los espacios elegidos. Al ponerla, la base avisa a pautas.
+  // ------------------------------------------------------------
+  const [av, setAv] = useState<null | { grupo: string; version: string; claves: string[] }>(null);
+  const gruposSinVersion = grupos.filter((g) => g.version === null);
+
+  const abrirAgregarVersion = (g?: Grupo) => {
+    const base = g || gruposSinVersion[0];
+    if (!base) return;
+    setAv({ grupo: base.key, version: '', claves: base.filas.map((f) => f.espacio_clave) });
+  };
+
+  const guardarAgregarVersion = async () => {
+    if (!av) return;
+    const g = gruposSinVersion.find((x) => x.key === av.grupo);
+    if (!g) return alert('Esa pauta ya no está sin versión. Recarga con ↻.');
+    if (!av.version.trim()) return alert('Escribe la versión (nombre del arte).');
+    const ids = g.filas.filter((f) => av.claves.includes(f.espacio_clave)).map((f) => f.id);
+    if (!ids.length) return alert('Elige al menos un espacio.');
+    setGuardando(true);
+    // .is('version', null): si otra persona ya le puso versión, no se pisa.
+    const { data, error } = await sb
+      .from('vv_pautas')
+      .update({ version: av.version.trim() })
+      .in('id', ids)
+      .is('version', null)
+      .select('id').abortSignal(tope(30000));
+    if (error) alert('No se pudo agregar la versión: ' + motivoRed(error));
+    else if (aplicoATodas('agregar la versión', data, ids.length)) setAv(null);
+    setGuardando(false);
+    cargar();
+  };
+
   const marcarProgramada = async (g: Grupo) => {
+    // Sin versión no hay qué programar (la base tampoco lo deja).
+    if (g.version === null) return;
     const ids = g.filas.filter((f) => f.estatus === 'por_programar').map((f) => f.id);
     if (!ids.length) return;
     const { data, error } = await sb
@@ -1240,7 +1453,7 @@ function BitacoraVVView({
   const quitarGrupo = async (g: Grupo) => {
     if (
       !confirm(
-        `¿Quitar "${g.version}" (${g.filas.length} espacio${g.filas.length === 1 ? '' : 's'}, ${fechaCorta(g.inicio)}–${fechaCorta(g.fin)})? Quedará registrado en el historial.`
+        `¿Quitar "${textoVersion(g.version)}" (${g.filas.length} espacio${g.filas.length === 1 ? '' : 's'}, ${fechaCorta(g.inicio)}–${fechaCorta(g.fin)})? Quedará registrado en el historial.`
       )
     )
       return;
@@ -1250,7 +1463,7 @@ function BitacoraVVView({
       .in('id', g.filas.map((f) => f.id))
       .select('id').abortSignal(tope(30000));
     if (error) alert('No se pudo quitar: ' + motivoRed(error));
-    else aplicoATodas(`quitar "${g.version}"`, data, g.filas.length);
+    else aplicoATodas(`quitar "${textoVersion(g.version)}"`, data, g.filas.length);
     cargar();
   };
 
@@ -1289,7 +1502,8 @@ function BitacoraVVView({
    * "R1_HOMBRE-MEX / R1_MATADOR / R1_MUJER-MEX" y los artes se registran
    * de uno en uno.
    */
-  const artesParaVersion = (campanaId: number, version: string): Arte[] => {
+  const artesParaVersion = (campanaId: number, version: string | null): Arte[] => {
+    if (!version) return [];
     const lista = artesDe.get(campanaId) || [];
     const v = version.trim().toUpperCase();
     const exactos = lista.filter((a) => a.version.trim().toUpperCase() === v);
@@ -1299,6 +1513,12 @@ function BitacoraVVView({
       return av.length >= 3 && (v.includes(av) || av.includes(v));
     });
   };
+
+  /** Versiones de pauta a las que se le mostraría este arte (misma regla que artesParaVersion). */
+  const artesParaVersionDe = (versiones: string[], a: Arte): string[] =>
+    versiones.filter((v) =>
+      artesParaVersion(a.campana_id, v).some((x) => x.id === a.id)
+    );
 
   const [verArte, setVerArte] = useState<Arte | null>(null);
   const [subiendoArtes, setSubiendoArtes] = useState(false);
@@ -1396,6 +1616,76 @@ function BitacoraVVView({
     );
   };
 
+  /**
+   * Los espacios de UNA pauta, para elegir cuáles llevan la versión
+   * («Agregar versión» y «Cambiar versión», 30-nov-2026). Pórticos y
+   * columnas por separado.
+   */
+  const selectorEspaciosDe = (
+    g: Grupo,
+    elegidas: string[],
+    /** Recibe una función sobre lo elegido más reciente: dos toques seguidos no se pisan. */
+    onChange: (cambio: (prev: string[]) => string[]) => void,
+    titulo: string
+  ) => {
+    const todas = g.filas.map((f) => f.espacio_clave);
+    const deTipo = (t: Espacio['tipo_espacio']) =>
+      todas
+        .filter((c) => (porClave[c]?.tipo_espacio || 'columna') === t)
+        .sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
+    const chip = (clave: string) => {
+      const on = elegidas.includes(clave);
+      const e = porClave[clave];
+      return (
+        <button
+          key={clave}
+          type="button"
+          aria-pressed={on}
+          onClick={() =>
+            onChange((prev) => (prev.includes(clave) ? prev.filter((c) => c !== clave) : [...prev, clave]))
+          }
+          style={{
+            minHeight: 40,
+            padding: '5px 10px',
+            borderRadius: 8,
+            fontSize: 12,
+            fontWeight: 700,
+            cursor: 'pointer',
+            border: '1px solid ' + (on ? 'var(--accent)' : 'var(--line)'),
+            background: on ? 'var(--accent)' : 'var(--panel2)',
+            color: on ? 'var(--sobre-acento)' : 'var(--txt)',
+          }}
+        >
+          {e ? nombreEspacio(e) : clave}
+        </button>
+      );
+    };
+    const bloque = (rotulo: string, claves: string[]) =>
+      claves.length > 0 && (
+        <>
+          <div style={{ fontSize: 11, color: 'var(--muted)', margin: '8px 0 4px' }}>{rotulo}</div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{claves.map(chip)}</div>
+        </>
+      );
+    return (
+      <div className="field">
+        <label>
+          {titulo} ({elegidas.length} de {todas.length})
+        </label>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
+          <button type="button" className="btn ghost sm" onClick={() => onChange(() => todas)}>
+            Todos
+          </button>
+          <button type="button" className="btn ghost sm" onClick={() => onChange(() => [])}>
+            Ninguno
+          </button>
+        </div>
+        {bloque('PÓRTICOS', deTipo('portico'))}
+        {bloque('COLUMNAS', deTipo('columna'))}
+      </div>
+    );
+  };
+
   // ------------------------------------------------------------
   // Render
   // ------------------------------------------------------------
@@ -1434,6 +1724,7 @@ function BitacoraVVView({
             <Ic i={Camera} />{campana.espec_tomas}
           </p>
         )}
+        {campana.observaciones && <div className="obs" style={{ marginBottom: 10 }}>{campana.observaciones}</div>}
 
         {err && (
           <div className="err" onClick={() => setErr('')}>
@@ -1445,6 +1736,20 @@ function BitacoraVVView({
           {puedeCapturar && campana.estatus === 'activa' && (
             <button className="btn" onClick={abrirAddPauta}>
               <Ic i={Plus} />Agregar pauta
+            </button>
+          )}
+          {puedeCapturar && campana.estatus === 'activa' && (
+            <button
+              className="btn ghost"
+              disabled={!gruposSinVersion.length}
+              title={
+                gruposSinVersion.length
+                  ? 'Ponle el nombre del arte a una pauta que todavía no tiene versión'
+                  : 'Todas las pautas ya tienen versión; para cambiarla usa «Cambiar versión»'
+              }
+              onClick={() => abrirAgregarVersion()}
+            >
+              <Ic i={Palette} />Agregar versión
             </button>
           )}
           {puedeCapturar && campana.estatus === 'activa' && (
@@ -1487,6 +1792,7 @@ function BitacoraVVView({
                   fecha_fin: campana.fecha_fin,
                   mediamonitor: campana.mediamonitor,
                   espec_tomas: campana.espec_tomas || '',
+                  observaciones: campana.observaciones || '',
                 });
               }}
             >
@@ -1527,198 +1833,204 @@ function BitacoraVVView({
         )}
 
         {(() => {
-          // Galería de artes agrupada por versión — el equivalente a los
-          // visuales pegados en cada hoja del Excel.
-          const deCampana = artesDe.get(campana.id) || [];
-          const porVersion = new Map<string, Arte[]>();
-          deCampana.forEach((a) => {
-            const arr = porVersion.get(a.version) || [];
-            arr.push(a);
-            porVersion.set(a.version, arr);
+          // Una tarjeta por VERSIÓN (comercial, 1-dic-2026): arriba sus artes
+          // con su propio «Subir artes» (antes había un panel general de
+          // artes arriba de todo) y abajo cada vigencia de esa versión; si la
+          // misma versión va con horarios o columnas distintas, cada
+          // combinación sale debajo, en la misma tarjeta.
+          const porVersion = new Map<string, Grupo[]>();
+          grupos.forEach((g) => {
+            const k = g.version ?? '';
+            const arr = porVersion.get(k) || [];
+            arr.push(g);
+            porVersion.set(k, arr);
           });
-          return (
-            <div className="inc" style={{ marginBottom: 14 }}>
-              <div className="inc-top">
-                <div className="folio"><Ic i={Palette} />ARTES POR VERSIÓN</div>
-                {puedeCapturar && campana.estatus === 'activa' && (
-                  <button
-                    className="btn ghost sm"
-                    onClick={() => setSa({ version: '', fotos: [] })}
-                  >
-                    <Ic i={Plus} />Subir artes
-                  </button>
-                )}
+          // Artes cuya versión no tiene pauta (subidos antes o con otro
+          // nombre): no se pierden; van en su propia tarjeta al final.
+          const versionesConPauta = grupos.map((g) => g.version).filter((v): v is string => !!v);
+          const huerfanos = (artesDe.get(campana.id) || []).filter(
+            (a) => artesParaVersionDe(versionesConPauta, a).length === 0
+          );
+          const miniaturas = (lista: Arte[]) =>
+            lista.length > 0 && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 9 }}>
+                {lista.map((a) => (
+                  <div key={a.id} style={{ width: 58, textAlign: 'center' }}>
+                    <img
+                      src={a.url}
+                      alt={a.etiqueta || a.version}
+                      title={a.etiqueta || a.version}
+                      onClick={() => setVerArte(a)}
+                      style={{
+                        width: 58,
+                        height: 82,
+                        objectFit: 'cover',
+                        borderRadius: 6,
+                        border: '1px solid var(--line)',
+                        cursor: 'pointer',
+                        display: 'block',
+                      }}
+                    />
+                    <div
+                      style={{
+                        fontSize: 10,
+                        color: 'var(--muted)',
+                        marginTop: 2,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                      title={a.etiqueta || ''}
+                    >
+                      {a.etiqueta || '—'}
+                    </div>
+                  </div>
+                ))}
               </div>
-              {deCampana.length === 0 ? (
-                <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 8 }}>
-                  Sin visuales todavía. Sube aquí las imágenes de cada versión
-                  (como venían pegadas en el Excel) para que pautas sepa qué
-                  debe quedar al aire.
-                </div>
-              ) : (
-                <div style={{ display: 'grid', gap: 12, marginTop: 10 }}>
-                  {[...porVersion.entries()].map(([v, lista]) => (
-                    <div key={v}>
-                      <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
-                        {v}{' '}
-                        <span style={{ color: 'var(--muted)', fontWeight: 400 }}>
-                          · {lista.length} arte{lista.length === 1 ? '' : 's'}
-                        </span>
+            );
+          if (grupos.length === 0 && huerfanos.length === 0)
+            return (
+              <div className="empty">
+                Sin pautas todavía. {puedeCapturar ? 'Agrega la primera con "Agregar pauta".' : ''}
+              </div>
+            );
+          return (
+            <div className="inc-list">
+              {[...porVersion.entries()].map(([k, gs]) => {
+                const version = gs[0].version;
+                const sinVersion = version === null;
+                const suyos = artesParaVersion(campana.id, version);
+                const nEsp = new Set(gs.flatMap((g) => g.filas.map((f) => f.espacio_clave))).size;
+                return (
+                  <div className="inc" key={'v|' + k}>
+                    <div className="inc-top">
+                      <div style={{ minWidth: 0 }}>
+                        <div className="titulo" style={sinVersion ? { color: 'var(--muted)' } : undefined}>
+                          {textoVersion(version)}
+                        </div>
+                        <div className="meta">
+                          {nEsp} espacio{nEsp === 1 ? '' : 's'}
+                          {gs.length > 1 && <> · {gs.length} horarios o grupos de columnas</>}
+                          {!sinVersion && <> · {suyos.length} arte{suyos.length === 1 ? '' : 's'}</>}
+                        </div>
                       </div>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                        {lista.map((a) => (
-                          <div key={a.id} style={{ width: 74, textAlign: 'center' }}>
-                            <img
-                              src={a.url}
-                              alt={a.etiqueta || a.version}
-                              onClick={() => setVerArte(a)}
-                              style={{
-                                width: 74,
-                                height: 104,
-                                objectFit: 'cover',
-                                borderRadius: 8,
-                                border: '1px solid var(--line)',
-                                cursor: 'pointer',
-                                display: 'block',
-                              }}
-                            />
-                            <div
-                              style={{
-                                fontSize: 10,
-                                color: 'var(--muted)',
-                                marginTop: 3,
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                              }}
-                              title={a.etiqueta || ''}
-                            >
-                              {a.etiqueta || '—'}
+                      {puedeCapturar && campana.estatus === 'activa' && !sinVersion && (
+                        <button
+                          className="btn ghost sm"
+                          onClick={() => setSa({ version: version!, fotos: [] })}
+                        >
+                          <Ic i={Plus} />Subir artes
+                        </button>
+                      )}
+                    </div>
+                    {sinVersion ? (
+                      <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
+                        Ponle versión con «Agregar versión» para poder subir sus artes y programarla.
+                      </div>
+                    ) : (
+                      miniaturas(suyos)
+                    )}
+
+                    {gs.map((g) => {
+                      const est = EST_PAUTA[g.estatus] || {
+                        l: 'Mixto',
+                        c: 'var(--accent2)',
+                        bg: fondoTono('azul'),
+                      };
+                      const puedeCambiar =
+                        puedeCapturar && campana.estatus === 'activa' && g.estatus !== 'cerrada';
+                      const ev = ESTATUS_VENTA[g.estatus_venta];
+                      return (
+                        <div
+                          key={g.key}
+                          style={{ borderTop: '1px dashed var(--line)', marginTop: 12, paddingTop: 10 }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                            <div className="meta" style={{ marginTop: 0, minWidth: 0 }}>
+                              {fechaCorta(g.inicio)} – {fechaCorta(g.fin)} · {nombreTipo(g.tipo_venta)}
+                              {g.dias && <> · {textoDias(g.dias)}</>}
+                              {' · '}L-V {g.horario_lv} · S-D {g.horario_sd}
+                            </div>
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                              <span className="pill" style={{ background: ev.bg, color: ev.c }}>
+                                {ev.l}
+                              </span>
+                              {!sinVersion && (
+                                <span className="pill" style={{ background: est.bg, color: est.c }}>
+                                  {est.l}
+                                </span>
+                              )}
                             </div>
                           </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
+
+                          <div className="chips">
+                            {g.filas
+                              .slice()
+                              .sort((a, b) => a.espacio_clave.localeCompare(b.espacio_clave, 'es', { numeric: true }))
+                              .map((p) => {
+                                const e = porClave[p.espacio_clave];
+                                return (
+                                  <span key={p.id} className="tag" title={p.espacio_clave}>
+                                    {e ? nombreEspacio(e) : p.espacio_clave}
+                                  </span>
+                                );
+                              })}
+                            <span className="tag" style={{ color: 'var(--accent2)' }}>
+                              {g.filas.length} espacio{g.filas.length === 1 ? '' : 's'}
+                            </span>
+                          </div>
+
+                          {g.observaciones && <div className="obs">{g.observaciones}</div>}
+
+                          {(puedeCambiar || puedeProgramar) && (
+                            <div className="inc-actions">
+                              {puedeCambiar && sinVersion && (
+                                <button className="btn sm" onClick={() => abrirAgregarVersion(g)}>
+                                  <Ic i={Palette} />Agregar versión
+                                </button>
+                              )}
+                              {puedeCambiar && !sinVersion && (
+                                <button
+                                  className="btn ghost sm"
+                                  title="Elige los espacios y desde qué día llevan la versión nueva"
+                                  onClick={() => {
+                                    setCambioDe(g);
+                                    setCv({ version: '', desde: '', claves: g.filas.map((f) => f.espacio_clave) });
+                                  }}
+                                >
+                                  <Ic i={Repeat} />Cambiar versión
+                                </button>
+                              )}
+                              {puedeProgramar && !sinVersion && g.estatus === 'por_programar' && (
+                                <button className="btn ok sm" onClick={() => marcarProgramada(g)}>
+                                  <Ic i={CircleCheck} />Marcar programada
+                                </button>
+                              )}
+                              {puedeCambiar && (
+                                <button className="btn ghost sm" onClick={() => quitarGrupo(g)}>
+                                  <Ic i={Trash} />Quitar
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+              {huerfanos.length > 0 && (
+                <div className="inc">
+                  <div className="folio"><Ic i={Palette} />ARTES SIN PAUTA</div>
+                  <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
+                    Su versión no coincide con ninguna pauta de esta campaña.
+                  </div>
+                  {miniaturas(huerfanos)}
                 </div>
               )}
             </div>
           );
         })()}
-
-        {grupos.length === 0 ? (
-          <div className="empty">
-            Sin pautas todavía. {puedeCapturar ? 'Agrega la primera con "Agregar pauta".' : ''}
-          </div>
-        ) : (
-          <div className="inc-list">
-            {grupos.map((g) => {
-              const est = EST_PAUTA[g.estatus] || {
-                l: 'Mixto',
-                c: 'var(--accent2)',
-                bg: fondoTono('azul'),
-              };
-              const puedeCambiar =
-                puedeCapturar && campana.estatus === 'activa' && g.estatus !== 'cerrada';
-              return (
-                <div className="inc" key={g.key}>
-                  <div className="inc-top">
-                    <div style={{ minWidth: 0 }}>
-                      <div className="titulo">{g.version}</div>
-                      <div className="meta">
-                        {fechaCorta(g.inicio)} – {fechaCorta(g.fin)} · {g.tipo_venta}
-                        {' · '}L-V {g.horario_lv} · S-D {g.horario_sd}
-                        {g.testigos && ' · con testigos'}
-                      </div>
-                    </div>
-                    <span className="pill" style={{ background: est.bg, color: est.c }}>
-                      {est.l}
-                    </span>
-                  </div>
-
-                  <div className="chips">
-                    {g.filas
-                      .slice()
-                      .sort((a, b) => a.espacio_clave.localeCompare(b.espacio_clave))
-                      .map((p) => {
-                        const e = porClave[p.espacio_clave];
-                        return (
-                          <span key={p.id} className="tag" title={p.espacio_clave}>
-                            {e ? nombreEspacio(e) : p.espacio_clave}
-                          </span>
-                        );
-                      })}
-                    <span className="tag" style={{ color: 'var(--accent2)' }}>
-                      {g.filas.length} espacio{g.filas.length === 1 ? '' : 's'}
-                    </span>
-                  </div>
-
-                  {g.observaciones && <div className="obs">{g.observaciones}</div>}
-
-                  {(() => {
-                    // El visual junto a la versión: pautas ve QUÉ debe estar
-                    // al aire, no solo cómo se llama.
-                    const suyos = artesParaVersion(campana.id, g.version);
-                    if (!suyos.length) return null;
-                    return (
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 9 }}>
-                        {suyos.slice(0, 8).map((a) => (
-                          <img
-                            key={a.id}
-                            src={a.url}
-                            alt={a.etiqueta || a.version}
-                            title={a.etiqueta || a.version}
-                            onClick={() => setVerArte(a)}
-                            style={{
-                              width: 46,
-                              height: 66,
-                              objectFit: 'cover',
-                              borderRadius: 6,
-                              border: '1px solid var(--line)',
-                              cursor: 'pointer',
-                            }}
-                          />
-                        ))}
-                      </div>
-                    );
-                  })()}
-
-                  {(puedeCambiar || puedeProgramar) && (
-                    <div className="inc-actions">
-                      {puedeCambiar && (
-                        <button className="btn sm" onClick={() => abrirSiguienteVersion(g)}>
-                          <Ic i={Plus} />Siguiente versión
-                        </button>
-                      )}
-                      {puedeCambiar && (
-                        <button
-                          className="btn ghost sm"
-                          title="Corta esta vigencia a media campaña y abre la nueva en la misma fecha"
-                          onClick={() => {
-                            setCambioDe(g);
-                            setCv({ version: '', desde: '' });
-                          }}
-                        >
-                          <Ic i={Repeat} />Cambiar versión
-                        </button>
-                      )}
-                      {puedeProgramar && g.estatus === 'por_programar' && (
-                        <button className="btn ok sm" onClick={() => marcarProgramada(g)}>
-                          <Ic i={CircleCheck} />Marcar programada
-                        </button>
-                      )}
-                      {puedeCambiar && (
-                        <button className="btn ghost sm" onClick={() => quitarGrupo(g)}>
-                          <Ic i={Trash} />Quitar
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
 
         {/* ---------- Modal: agregar pauta ---------- */}
         {addPauta && (
@@ -1726,28 +2038,16 @@ function BitacoraVVView({
             <div className="modal" onClick={(e) => e.stopPropagation()}>
               <CerrarModal onClick={() => setAddPauta(false)} disabled={guardando} />
               <h3 style={{ marginTop: 0 }}>Agregar pauta — {campana.nombre}</h3>
+              <p className="phint">
+                La versión (nombre del arte) se pone después, con «Agregar versión».
+              </p>
 
-              <div className="row2">
-                <div className="field">
-                  <label>Versión (nombre del arte)</label>
-                  <input
-                    list="vv-versiones"
-                    value={nf.version}
-                    onChange={(e) => setNf({ ...nf, version: e.target.value })}
-                    placeholder="R1_HOMBRE-MEX"
-                  />
-                </div>
-                <div className="field">
-                  <label>Tipo</label>
-                  <select
-                    value={nf.tipo_venta}
-                    onChange={(e) => setNf({ ...nf, tipo_venta: e.target.value })}
-                  >
-                    <option>VENTA</option>
-                    <option>BONUS</option>
-                  </select>
-                </div>
-              </div>
+              <CamposVenta
+                estatus={nf.estatus_venta}
+                tipo={nf.tipo_venta}
+                onEstatus={(estatus_venta) => setNf({ ...nf, estatus_venta })}
+                onTipo={(tipo_venta) => setNf({ ...nf, tipo_venta })}
+              />
 
               <div className="row2">
                 <div className="field">
@@ -1775,6 +2075,8 @@ function BitacoraVVView({
               <SelectorHorario
                 inicio={nf.inicio}
                 fin={nf.fin}
+                diasSel={diasSel}
+                onDias={setDiasSel}
                 horasLV={horasLV}
                 horasSD={horasSD}
                 sdIgual={sdIgual}
@@ -1793,7 +2095,7 @@ function BitacoraVVView({
                     className="btn ghost sm"
                     onClick={() => setClaves(espacios.map((e) => e.clave))}
                   >
-                    FULL (todo)
+                    Todos
                   </button>
                   <button
                     type="button"
@@ -1852,24 +2154,12 @@ function BitacoraVVView({
               </div>
 
               <div className="field">
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={nf.testigos}
-                    onChange={(e) => setNf({ ...nf, testigos: e.target.checked })}
-                    style={{ width: 'auto' }}
-                  />
-                  Requiere testigos
-                </label>
-              </div>
-
-              <div className="field">
                 <label>Observaciones</label>
                 <textarea
                   rows={2}
                   value={nf.observaciones}
                   onChange={(e) => setNf({ ...nf, observaciones: e.target.value })}
-                  placeholder="Testigos completos al inicio y fin de mes…"
+                  placeholder="Lo que pautas deba saber de esta pauta…"
                 />
               </div>
 
@@ -1962,6 +2252,8 @@ function BitacoraVVView({
               <SelectorHorario
                 inicio={full.inicio}
                 fin={full.fin}
+                diasSel={diasSel}
+                onDias={setDiasSel}
                 horasLV={horasLV}
                 horasSD={horasSD}
                 sdIgual={sdIgual}
@@ -1970,29 +2262,12 @@ function BitacoraVVView({
                 onSdIgual={setSdIgual}
               />
 
-              <div className="row2">
-                <div className="field">
-                  <label>Tipo</label>
-                  <select
-                    value={full.tipo_venta}
-                    onChange={(e) => setFull({ ...full, tipo_venta: e.target.value })}
-                  >
-                    <option>VENTA</option>
-                    <option>BONUS</option>
-                  </select>
-                </div>
-                <div className="field">
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', marginTop: 22 }}>
-                    <input
-                      type="checkbox"
-                      checked={full.testigos}
-                      onChange={(e) => setFull({ ...full, testigos: e.target.checked })}
-                      style={{ width: 'auto' }}
-                    />
-                    Requiere testigos
-                  </label>
-                </div>
-              </div>
+              <CamposVenta
+                estatus={full.estatus_venta}
+                tipo={full.tipo_venta}
+                onEstatus={(estatus_venta) => setFull({ ...full, estatus_venta })}
+                onTipo={(tipo_venta) => setFull({ ...full, tipo_venta })}
+              />
 
               {!full.asignacion ? (
                 <div className="modal-actions">
@@ -2128,17 +2403,14 @@ function BitacoraVVView({
                     )}
                   </select>
                 </div>
-                <div className="field">
-                  <label>Tipo</label>
-                  <select
-                    value={ppe.tipo_venta}
-                    onChange={(e) => setPpe({ ...ppe, tipo_venta: e.target.value })}
-                  >
-                    <option>VENTA</option>
-                    <option>BONUS</option>
-                  </select>
-                </div>
               </div>
+
+              <CamposVenta
+                estatus={ppe.estatus_venta}
+                tipo={ppe.tipo_venta}
+                onEstatus={(estatus_venta) => setPpe({ ...ppe, estatus_venta })}
+                onTipo={(tipo_venta) => setPpe({ ...ppe, tipo_venta })}
+              />
 
               {ppe.clave &&
                 (() => {
@@ -2163,7 +2435,8 @@ function BitacoraVVView({
                             style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}
                           >
                             <span style={{ flex: 1, minWidth: 0 }}>
-                              {fechaCorta(p.inicio)} – {fechaCorta(p.fin)} · {p.tipo_venta} ·{' '}
+                              {fechaCorta(p.inicio)} – {fechaCorta(p.fin)} · {textoVersion(p.version)} ·{' '}
+                              {ESTATUS_VENTA[p.estatus_venta]?.l} · {nombreTipo(p.tipo_venta)} ·{' '}
                               <span style={{ color: 'var(--muted)' }}>{p.horario_lv}</span>
                             </span>
                             <button
@@ -2182,7 +2455,7 @@ function BitacoraVVView({
                 })()}
 
               <div className="field">
-                <label>Versión</label>
+                <label>Versión (opcional; se puede poner después)</label>
                 <input
                   list="vv-versiones"
                   value={ppe.version}
@@ -2217,6 +2490,8 @@ function BitacoraVVView({
               <SelectorHorario
                 inicio={ppe.inicio}
                 fin={ppe.fin}
+                diasSel={diasSel}
+                onDias={setDiasSel}
                 horasLV={horasLV}
                 horasSD={horasSD}
                 sdIgual={sdIgual}
@@ -2224,18 +2499,6 @@ function BitacoraVVView({
                 onSD={setHorasSD}
                 onSdIgual={setSdIgual}
               />
-
-              <div className="field">
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={ppe.testigos}
-                    onChange={(e) => setPpe({ ...ppe, testigos: e.target.checked })}
-                    style={{ width: 'auto' }}
-                  />
-                  Requiere testigos
-                </label>
-              </div>
 
               <div className="modal-actions">
                 <button className="btn ghost" onClick={() => setPpe(null)} disabled={guardando}>
@@ -2256,11 +2519,11 @@ function BitacoraVVView({
               <CerrarModal onClick={() => setCambioDe(null)} disabled={guardando} />
               <h3 style={{ marginTop: 0 }}><Ic i={Repeat} />Cambio de versión</h3>
               <p className="phint">
-                Hoy: <b>{cambioDe.version}</b> en {cambioDe.filas.length} espacio
+                Hoy: <b>{textoVersion(cambioDe.version)}</b> en {cambioDe.filas.length} espacio
                 {cambioDe.filas.length === 1 ? '' : 's'}, vigente{' '}
-                {fechaCorta(cambioDe.inicio)} – {fechaCorta(cambioDe.fin)}. La vigencia
-                actual se cierra el día anterior al cambio y la versión nueva queda{' '}
-                <b>por programar</b>.
+                {fechaCorta(cambioDe.inicio)} – {fechaCorta(cambioDe.fin)}. En los espacios
+                elegidos, la vigencia actual se cierra el día anterior al cambio y la versión
+                nueva queda <b>por programar</b>. Los demás siguen igual.
               </p>
               <div className="field">
                 <label>Versión nueva</label>
@@ -2276,11 +2539,17 @@ function BitacoraVVView({
                 <input
                   type="date"
                   value={cv.desde}
-                  min={sumarDias(cambioDe.inicio, 1)}
+                  min={cambioDe.inicio}
                   max={cambioDe.fin}
                   onChange={(e) => setCv({ ...cv, desde: e.target.value })}
                 />
               </div>
+              {selectorEspaciosDe(
+                cambioDe,
+                cv.claves,
+                (cambio) => setCv((c) => ({ ...c, claves: cambio(c.claves) })),
+                'Espacios que llevan la versión nueva'
+              )}
               <div className="modal-actions">
                 <button className="btn ghost" onClick={() => setCambioDe(null)} disabled={guardando}>
                   Cancelar
@@ -2292,6 +2561,66 @@ function BitacoraVVView({
             </div>
           </div>
         )}
+
+        {/* ---------- Modal: agregar versión ---------- */}
+        {av && (() => {
+          const g = gruposSinVersion.find((x) => x.key === av.grupo);
+          const cerrar = () => !guardando && setAv(null);
+          return (
+            <div className="overlay" onClick={cerrar}>
+              <div className="modal" onClick={(e) => e.stopPropagation()}>
+                <CerrarModal onClick={() => setAv(null)} disabled={guardando} />
+                <h3 style={{ marginTop: 0 }}><Ic i={Palette} />Agregar versión — {campana.nombre}</h3>
+                <p className="phint">
+                  Ponle el nombre del arte a los espacios elegidos. Al guardar, la versión queda{' '}
+                  <b>por programar</b> y se le avisa a pautas.
+                </p>
+                {gruposSinVersion.length > 1 && (
+                  <div className="field">
+                    <label>Pauta</label>
+                    <select
+                      value={av.grupo}
+                      onChange={(e) => {
+                        const ng = gruposSinVersion.find((x) => x.key === e.target.value);
+                        setAv({ ...av, grupo: e.target.value, claves: ng ? ng.filas.map((f) => f.espacio_clave) : [] });
+                      }}
+                    >
+                      {gruposSinVersion.map((x) => (
+                        <option key={x.key} value={x.key}>
+                          {fechaCorta(x.inicio)} – {fechaCorta(x.fin)} · {ESTATUS_VENTA[x.estatus_venta].l} ·{' '}
+                          {x.filas.length} espacio{x.filas.length === 1 ? '' : 's'}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {g && gruposSinVersion.length === 1 && (
+                  <p className="phint" style={{ marginTop: 0 }}>
+                    Pauta del {fechaCorta(g.inicio)} al {fechaCorta(g.fin)} · {ESTATUS_VENTA[g.estatus_venta].l}
+                  </p>
+                )}
+                <div className="field">
+                  <label>Versión (nombre del arte)</label>
+                  <input
+                    list="vv-versiones"
+                    value={av.version}
+                    onChange={(e) => setAv({ ...av, version: e.target.value })}
+                    placeholder="R1_HOMBRE-MEX"
+                  />
+                </div>
+                {g && selectorEspaciosDe(g, av.claves, (cambio) => setAv((a) => (a ? { ...a, claves: cambio(a.claves) } : a)), 'Espacios con esta versión')}
+                <div className="modal-actions">
+                  <button className="btn ghost" onClick={() => setAv(null)} disabled={guardando}>
+                    Cancelar
+                  </button>
+                  <button className="btn" onClick={guardarAgregarVersion} disabled={guardando || !g}>
+                    {guardando ? 'Guardando…' : 'Agregar versión'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* ---------- Modal: subir artes ---------- */}
         {sa && (
@@ -2435,7 +2764,7 @@ function BitacoraVVView({
               ...(artesDe.get(campana.id) || []).map((a) => a.version),
               ...grupos.map((g) => g.version),
             ]),
-          ].map((v) => (
+          ].filter((v): v is string => !!v).map((v) => (
             <option key={v} value={v} />
           ))}
         </datalist>
@@ -2481,10 +2810,23 @@ function BitacoraVVView({
           <div className="row2">
             <div className="field">
               <label>Vendedor</label>
-              <input
-                value={f.vendedor}
-                onChange={(e) => setFormCamp({ ...f, vendedor: e.target.value })}
-              />
+              {/* Desplegable del catálogo vv_vendedores (30-nov-2026). Al
+                  editar, un vendedor escrito a mano antes sigue en la lista
+                  para no perderlo. Sin catálogo, texto libre. */}
+              {vendedores.length ? (
+                <select value={f.vendedor} onChange={(e) => setFormCamp({ ...f, vendedor: e.target.value })}>
+                  <option value="">— elige —</option>
+                  {(f.vendedor && !vendedores.includes(f.vendedor) ? [f.vendedor, ...vendedores] : vendedores).map(
+                    (v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    )
+                  )}
+                </select>
+              ) : (
+                <input value={f.vendedor} onChange={(e) => setFormCamp({ ...f, vendedor: e.target.value })} />
+              )}
             </div>
             <div className="field">
               <label>Administrador</label>
@@ -2512,36 +2854,55 @@ function BitacoraVVView({
               />
             </div>
           </div>
-          <div className="row2">
-            <div className="field">
-              <label>Quantum (opcional)</label>
-              <input
-                value={f.quantum}
-                onChange={(e) => setFormCamp({ ...f, quantum: e.target.value })}
-                placeholder="P537897"
-              />
-            </div>
-            <div className="field">
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', marginTop: 22 }}>
-                <input
-                  type="checkbox"
-                  checked={f.mediamonitor}
-                  onChange={(e) => setFormCamp({ ...f, mediamonitor: e.target.checked })}
-                  style={{ width: 'auto' }}
-                />
-                Mediamonitor
-              </label>
-            </div>
-          </div>
           <div className="field">
-            <label>Especificaciones de tomas</label>
+            <label>Observaciones</label>
             <textarea
               rows={2}
-              value={f.espec_tomas}
-              onChange={(e) => setFormCamp({ ...f, espec_tomas: e.target.value })}
-              placeholder="Testigos completos de todas las columnas al inicio y fin de mes…"
+              value={f.observaciones}
+              onChange={(e) => setFormCamp({ ...f, observaciones: e.target.value })}
+              placeholder="Lo que deba saber quien recibe la campaña…"
             />
           </div>
+          {/* Quantum, Mediamonitor y especificaciones son de «otro paso»
+              (comercial, 30-nov-2026): solo al editar la campaña. */}
+          {editando ? (
+            <>
+              <div className="row2">
+                <div className="field">
+                  <label>Quantum (opcional)</label>
+                  <input
+                    value={f.quantum}
+                    onChange={(e) => setFormCamp({ ...f, quantum: e.target.value })}
+                    placeholder="P537897"
+                  />
+                </div>
+                <div className="field">
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', marginTop: 22 }}>
+                    <input
+                      type="checkbox"
+                      checked={f.mediamonitor}
+                      onChange={(e) => setFormCamp({ ...f, mediamonitor: e.target.checked })}
+                      style={{ width: 'auto' }}
+                    />
+                    Mediamonitor
+                  </label>
+                </div>
+              </div>
+              <div className="field">
+                <label>Especificaciones de tomas</label>
+                <textarea
+                  rows={2}
+                  value={f.espec_tomas}
+                  onChange={(e) => setFormCamp({ ...f, espec_tomas: e.target.value })}
+                  placeholder="Testigos completos de todas las columnas al inicio y fin de mes…"
+                />
+              </div>
+            </>
+          ) : (
+            <p className="phint" style={{ marginTop: 0 }}>
+              Quantum, Mediamonitor y especificaciones se agregan después, en «Editar datos».
+            </p>
+          )}
           <div className="modal-actions">
             <button className="btn ghost" onClick={cerrar} disabled={guardando}>
               Cancelar
@@ -2593,19 +2954,20 @@ function BitacoraVVView({
           botones, «Ver cerradas» baja de renglón en el celular en vez de
           quedar fuera de vista (19-oct-2026). */}
       <div className="toolbar filtros-pildora" style={{ flexWrap: 'wrap', overflowX: 'visible' }}>
+        {/* Orden de comercial (30-nov-2026): Disponibilidad, Campañas, Al aire. */}
         <div className="segmento" role="group" aria-label="Vista">
-          <button type="button" aria-pressed={vista === 'campanas'} onClick={() => setVista('campanas')}>
-            Campañas
-          </button>
-          <button type="button" aria-pressed={vistaAire} onClick={() => setVista('aire')}>
-            <Ic i={RadioTower} />Hoy al aire
-          </button>
           <button
             type="button"
             aria-pressed={vista === 'disponibilidad'}
             onClick={() => setVista('disponibilidad')}
           >
             <Ic i={LayoutGrid} />Disponibilidad
+          </button>
+          <button type="button" aria-pressed={vista === 'campanas'} onClick={() => setVista('campanas')}>
+            Campañas
+          </button>
+          <button type="button" aria-pressed={vistaAire} onClick={() => setVista('aire')}>
+            <Ic i={RadioTower} />Al aire
           </button>
         </div>
         {vista !== 'disponibilidad' && (
@@ -2682,7 +3044,7 @@ function BitacoraVVView({
                       style={{
                         border: '1px solid var(--line)',
                         borderLeft: `3px solid ${
-                          alAireEsp ? 'var(--ok)' : delPlano.length ? 'var(--st-ambar)' : 'var(--line)'
+                          alAireEsp ? 'var(--ok)' : delPlano.length ? 'var(--st-amarillo)' : 'var(--line)'
                         }`,
                         borderRadius: 10,
                         padding: '8px 10px',
@@ -2715,11 +3077,17 @@ function BitacoraVVView({
                                 textOverflow: 'ellipsis',
                                 whiteSpace: 'nowrap',
                               }}
-                              title={p.version}
+                              title={textoVersion(p.version)}
                             >
-                              {p.version}
-                              {p.tipo_venta === 'BONUS' && (
-                                <span style={{ color: 'var(--accent2)' }}> · BONUS</span>
+                              {textoVersion(p.version)}
+                              {p.tipo_venta && p.tipo_venta !== 'VENTA' && (
+                                <span style={{ color: 'var(--accent2)' }}>
+                                  {' '}
+                                  · {p.tipo_venta === 'BONIFICACION' ? 'BONIF' : 'INTERC'}
+                                </span>
+                              )}
+                              {p.estatus_venta === 'reservada' && (
+                                <span style={{ color: 'var(--st-amarillo)' }}> · reservada</span>
                               )}
                             </div>
                             <div
@@ -2757,7 +3125,7 @@ function BitacoraVVView({
                                     </span>
                                   )}
                                   {l.estatus === 'reservada' && (
-                                    <span style={{ color: 'var(--st-ambar)' }}> · apartada</span>
+                                    <span style={{ color: 'var(--st-amarillo)' }}> · apartada</span>
                                   )}
                                 </div>
                                 <div style={{ color: 'var(--muted)' }}>
@@ -2817,7 +3185,7 @@ function BitacoraVVView({
                   return (
                     <>
                       {apartados > 0 && (
-                        <span className="tag" style={{ color: 'var(--st-ambar)' }}>
+                        <span className="tag" style={{ color: 'var(--st-amarillo)' }}>
                           {apartados} solo apartado{apartados === 1 ? '' : 's'}
                         </span>
                       )}
@@ -2860,9 +3228,15 @@ function BitacoraVVView({
         <div className="inc-list agrupada">
           {visibles.map((c) => {
             const suyas = pautasDe.get(c.id) || [];
-            const porProg = suyas.filter((p) => p.estatus === 'por_programar').length;
+            // Sin versión no hay qué programar: no cuenta como pendiente de pautas.
+            const porProg = suyas.filter((p) => p.estatus === 'por_programar' && p.version).length;
             const nEspacios = new Set(suyas.map((p) => p.espacio_clave)).size;
-            const versiones = new Set(suyas.map((p) => p.version)).size;
+            const versiones = new Set(suyas.filter((p) => p.version).map((p) => p.version)).size;
+            // Estatus de venta de la campaña (comercial, 30-nov-2026): lo
+            // que tienen sus pautas, reservada, confirmada o las dos.
+            const nRes = suyas.filter((p) => p.estatus_venta === 'reservada').length;
+            const nConf = suyas.length - nRes;
+            const sinVersion = suyas.filter((p) => !p.version).length;
             return (
               <div
                 className="inc"
@@ -2898,6 +3272,27 @@ function BitacoraVVView({
                   )}
                 </div>
                 <div className="chips">
+                  {nConf > 0 && (
+                    <span
+                      className="pill"
+                      style={{ background: ESTATUS_VENTA.confirmada.bg, color: ESTATUS_VENTA.confirmada.c }}
+                    >
+                      {nRes > 0 ? `${nConf} confirmada${nConf === 1 ? '' : 's'}` : 'Confirmada'}
+                    </span>
+                  )}
+                  {nRes > 0 && (
+                    <span
+                      className="pill"
+                      style={{ background: ESTATUS_VENTA.reservada.bg, color: ESTATUS_VENTA.reservada.c }}
+                    >
+                      {nConf > 0 ? `${nRes} reservada${nRes === 1 ? '' : 's'}` : 'Reservada'}
+                    </span>
+                  )}
+                  {sinVersion > 0 && (
+                    <span className="tag">
+                      {sinVersion} sin versión
+                    </span>
+                  )}
                   {nEspacios > 0 && (
                     <span className="tag">
                       {nEspacios} espacio{nEspacios === 1 ? '' : 's'}

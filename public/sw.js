@@ -452,7 +452,7 @@ self.addEventListener('notificationclick', (event) => {
     evento === 'pauta_campana_cerrada' ||
     evento === 'pauta_tomas_comprobadas';
   // Y estos en la Bitácora VV (versión por programar / programada).
-  const esBitacora = evento === 'vv_version' || evento === 'vv_programada';
+  const esBitacora = evento === 'vv_version' || evento === 'vv_programada' || evento === 'vv_campana';
   // Y estos en Comprobaciones: «Mis campañas» de la unidad (23-oct-2026) y,
   // desde la fase 3 (26-oct-2026), «Tomas por revisar» y «Tomas sin
   // analista», que traen el PERIODO en record_id: van antes que `record=`
