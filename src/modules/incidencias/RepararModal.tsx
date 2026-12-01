@@ -959,8 +959,7 @@ function RepararModal({ inc, email, onClose, onSave }: Props) {
   const ocupado = busy || borrandoEv;
 
   /**
-   * Cerrar con fotos nuevas sin guardar las tira: se pregunta, igual que
-   * al marcar fijado en Fijación Externa.
+   * Cerrar con fotos nuevas sin guardar las tira: se pregunta.
    *
    * Ningún "preparando / buscando fotos" deja el modal sin salida (app
    * pasmada sin señal, 24-sep-2026): antes Cancelar y el fondo se apagaban

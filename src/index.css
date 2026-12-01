@@ -38,8 +38,6 @@
     /* Franja bajo la barra de estado del iPhone (ver body::before). En
        oscuro no hace falta: la barra superior ya es oscura. */
     --franja-estado:transparent;
-    /* Texto sobre un fondo --purple sólido (el pin de Fijación Externa). */
-    --sobre-morado:#151515;
     /* Tonos de estatus (src/lib/tonos.ts): texto, tinte de fondo y borde.
        En oscuro son los hex de EST_COLOR/NIVEL_COLOR con el mismo alfa que
        ya se concatenaba en las pantallas ('22' de fondo, '55' de borde). */
@@ -86,7 +84,6 @@
       --overlay:rgba(15,17,21,.45);--sombra:rgba(15,17,21,.18);--sombra-menu:rgba(15,17,21,.10);
       --login-brillo:#ffe3d8;--atrib-fondo:rgba(255,255,255,.85);
       --franja-estado:#0f1115;
-      --sobre-morado:#ffffff;
       --st-rojo:#c81e1e;--st-rojo-fondo:#f8e1e1;--st-rojo-borde:#eaaaaa;
       --st-ambar:#a14a02;--st-ambar-fondo:#f2e7dd;--st-ambar-borde:#dcbba0;
       --st-verde:#13753a;--st-verde-fondo:#e0ede5;--st-verde-borde:#a6cbb5;
@@ -119,7 +116,6 @@
     --overlay:rgba(15,17,21,.45);--sombra:rgba(15,17,21,.18);--sombra-menu:rgba(15,17,21,.10);
     --login-brillo:#ffe3d8;--atrib-fondo:rgba(255,255,255,.85);
     --franja-estado:#0f1115;
-    --sobre-morado:#ffffff;
     --st-rojo:#c81e1e;--st-rojo-fondo:#f8e1e1;--st-rojo-borde:#eaaaaa;
     --st-ambar:#a14a02;--st-ambar-fondo:#f2e7dd;--st-ambar-borde:#dcbba0;
     --st-verde:#13753a;--st-verde-fondo:#e0ede5;--st-verde-borde:#a6cbb5;

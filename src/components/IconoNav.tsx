@@ -18,7 +18,6 @@ import {
   List,
   Map,
   Package,
-  Paperclip,
   Plus,
   Router,
   ScanSearch,
@@ -35,7 +34,6 @@ const ICONOS: Record<string, LucideIcon> = {
   dashboard: BarChart3,
   disponibilidad: ScanSearch,
   bitacora_vv: Signpost,
-  fijacion_externa: Paperclip,
   rutas: Map,
   pauta: ClipboardCheck,
   // Comprobaciones (fase 2, 23-oct-2026): carpeta con palomita, distinta del
@@ -99,7 +97,6 @@ const CORTOS: Record<string, string> = {
   comprobaciones: 'Comprobar', // «Comprobaciones» no cabe en la barra (23-oct-2026)
   mis_rutas: 'Mis rutas',
   bitacora_vv: 'Pauta VV', // «Disponibilidad y Pauta VV» (19-oct-2026)
-  fijacion_externa: 'Fijación',
   biobox: 'Biobox',
   reportes_app: 'App Biobox', // «Reportes App Biobox» no cabe en la barra (9-nov-2026)
 };

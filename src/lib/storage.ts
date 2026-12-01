@@ -2,7 +2,7 @@
 // src/lib/storage.ts
 // Subida de fotos a Supabase Storage.
 //
-// Extraído de FijacionExternaView para que TODOS los flujos de fotos
+// Nació en Fijación Externa (borrada el 1-dic-2026) y se extrajo para que TODOS los flujos de fotos
 // (evidencia de incidencia, reparación, fijación interna) usen el mismo
 // código en vez de duplicarlo por módulo.
 // ============================================================
@@ -273,7 +273,7 @@ export class ErrorSubida extends Error {
  * Sube fotos al bucket de evidencias y devuelve sus URLs públicas.
  *
  * @param fotos    fotos locales a subir
- * @param carpeta  subcarpeta dentro del bucket (ej. 'incidencias', 'fijacion-externa')
+ * @param carpeta  subcarpeta dentro del bucket (ej. 'incidencias')
  * @param clave    identificador del registro, va en el nombre del archivo
  * @param onAvance callback opcional de progreso (subidas, total) para la UI
  *

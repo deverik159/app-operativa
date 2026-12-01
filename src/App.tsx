@@ -40,7 +40,6 @@ import {
   abreModuloEcovallasImpreso,
   departamentosDelUsuario,
   initials,
-  ROLES_FIJACION_EXTERNA,
   ROLES_PAUTA,
   unidadesComprobaciones,
   veTomasPauta,
@@ -88,10 +87,6 @@ import Ic from './components/Ic';
 const IndicadoresView = lazyConReintento(
   () => import('./modules/incidencias/IndicadoresView'),
   'IndicadoresView'
-);
-const FijacionExternaView = lazyConReintento(
-  () => import('./modules/fijacion-externa/FijacionExternaView'),
-  'FijacionExternaView'
 );
 const RutasView = lazyConReintento(() => import('./modules/rutas/RutasView'), 'RutasView');
 const PautaView = lazyConReintento(() => import('./modules/pauta/PautaView'), 'PautaView');
@@ -151,7 +146,6 @@ const DIFERIDO_DE_TAB: Record<string, ComponentType<any>> = {
   dashboard: IndicadoresView,
   disponibilidad: DisponibilidadView,
   bitacora_vv: BitacoraVVView,
-  fijacion_externa: FijacionExternaView,
   rutas: RutasView,
   pauta: PautaView,
   comprobaciones: ComprobacionesView,
@@ -233,7 +227,6 @@ const RUTA_DE_TAB: Record<string, string> = {
   dashboard: '/indicadores',
   disponibilidad: '/disponibilidad',
   bitacora_vv: '/bitacora-vv',
-  fijacion_externa: '/fijacion-externa',
   rutas: '/rutas',
   pauta: '/pauta',
   comprobaciones: '/comprobaciones',
@@ -1458,7 +1451,7 @@ function Main({
       // Con copia no hace falta insistir: sin reintentos y con tope corto.
       // Sin copia, los reintentos de siempre, pero con un tope para que una
       // señal colgada no deje "Cargando tu perfil…" para siempre.
-      // `medio` va porque acota Fijación y Pauta a Impreso (Erik, 8-oct-2026;
+      // `medio` va porque acota Pauta a Impreso (Erik, 8-oct-2026;
       // ver abreModuloEcovallasImpreso).
       const q = sb
         .from('usuario_roles')
@@ -1616,13 +1609,14 @@ function Main({
     misRoles.length > 0 && misRoles.every((r) => r === 'analista' || r === 'supervisor');
 
   /**
-   * Fijación Externa y Pauta y Monitoreo son operación de Ecovallas
-   * IMPRESO: los abre quien tiene el rol del módulo en una fila de esa
-   * unidad cuyo medio no lo excluya (ver abreModuloEcovallasImpreso).
+   * Pauta y Monitoreo es operación de Ecovallas IMPRESO: la abre quien
+   * tiene el rol del módulo en una fila de esa unidad cuyo medio no lo
+   * excluya (ver abreModuloEcovallasImpreso). Fijación Externa, que usaba
+   * la misma regla, se borró el 1-dic-2026 (Erik descartó el sistema de
+   * Mario).
    * (Subió de lugar con Mis rutas, 5-oct-2026: la pestaña de inicio del
    * monitorista depende de vePauta.)
    */
-  const veFijacionExterna = abreModuloEcovallasImpreso(rolesDetalle, ROLES_FIJACION_EXTERNA);
   const vePauta = abreModuloEcovallasImpreso(rolesDetalle, ROLES_PAUTA);
   /**
    * Comprobaciones (23-oct-2026): supervisor, analista o coordinador con
@@ -2031,16 +2025,6 @@ function Main({
       // disponibilidad (el título al entrar es «Disponibilidad y Pauta VV»).
       t: 'Pauta VV',
       grupo: 'comercial',
-    },
-    // Fijación Externa es operación de Ecovallas Impreso. El coordinador
-    // ya no la ve: gestiona pauta y rutas, la fijación es de los técnicos
-    // (Erik, 21-sep-2026). El rol tiene que ser de Ecovallas Impreso, no
-    // de otra unidad (veFijacionExterna, 8-oct-2026).
-    (veFijacionExterna || consultaEcovallasImpreso) && {
-      k: 'fijacion_externa',
-      ic: '📎',
-      t: 'Fijación Externa',
-      grupo: 'campo',
     },
     (gestionaRutas || esConsulta) && {
       k: 'rutas',
@@ -2645,14 +2629,6 @@ function Main({
                   puedeCapturar={has('comercial')}
                   puedeProgramar={has('pautas')}
                   recargarSignal={recargarSignal}
-                />
-              )}
-              {tab === 'fijacion_externa' && (
-                <FijacionExternaView
-                  email={email}
-                  verTodo={has('manager') || consultaEcovallasImpreso}
-                  soloLectura={consultaEcovallasImpreso && !veFijacionExterna}
-                  onNotifAtendida={notifs.marcarDeRegistro}
                 />
               )}
               {tab === 'rutas' && (

@@ -152,8 +152,7 @@ export function ladoFijoDePortico(
  * Escapa texto para meterlo en HTML armado a mano (popups de Leaflet).
  *
  * bindPopup(string) inserta el string COMO HTML. Las direcciones y campañas
- * de Fijación vienen de la base del proveedor y los nombres de ruta de un
- * KML ajeno: un "<img onerror=…>" ahí se ejecutaba en el navegador de
+ * venían de bases ajenas y los nombres de ruta de un KML también lo son: un "<img onerror=…>" ahí se ejecutaba en el navegador de
  * coordinadores y managers, con acceso a su sesión (auditoría, 24-sep-2026).
  */
 export function escHtml(s: unknown): string {
@@ -596,8 +595,6 @@ export function departamentosDelUsuario(
   return [...new Set(filas.map((f) => f.d))].sort((a, b) => rango(a) - rango(b));
 }
 
-/** Roles que abren Fijación Externa (la fijación es de los técnicos). */
-export const ROLES_FIJACION_EXTERNA: readonly string[] = ['reparacion'];
 /**
  * Roles que abren Pauta y Monitoreo (gestión y trabajo de campo). El
  * analista revisa las fotos que le manda el coordinador (20-oct-2026).
@@ -694,8 +691,8 @@ export const abreComprobaciones = (
 ): boolean => unidadesComprobaciones(roles).size > 0 || veTomasPauta(roles);
 
 /**
- * Fijación Externa y Pauta y Monitoreo son operación de Ecovallas IMPRESO
- * (Erik, 31-ago-2026): los abre quien tiene el ROL del módulo EN una fila
+ * Pauta y Monitoreo es operación de Ecovallas IMPRESO (Erik, 31-ago-2026;
+ * Fijación Externa usaba la misma regla hasta que se borró el 1-dic-2026): los abre quien tiene el ROL del módulo EN una fila
  * de Ecovallas cuyo medio no lo excluya. Fila sin unidad = todas, sin
  * medio = ambos; el manager pasa.
  *

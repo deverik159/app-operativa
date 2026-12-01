@@ -3,9 +3,10 @@
 // Candado de gestos para mapas Leaflet en pantalla táctil.
 //
 // EL PROBLEMA: en celular el mapa ocupa casi todo el ancho y cualquier dedo
-// encima panea el mapa en vez de desplazar la página. En Fijación Externa el
-// mapa queda al final, después de decenas de tarjetas: al llegar abajo el
-// usuario se quedaba "pegado" en el mapa sin forma cómoda de volver a subir.
+// encima panea el mapa en vez de desplazar la página. Cuando el mapa queda
+// al final, después de decenas de tarjetas, al llegar abajo el usuario se
+// quedaba "pegado" en el mapa sin forma cómoda de volver a subir (pasó en
+// Fijación Externa, módulo borrado el 1-dic-2026).
 //
 // LA SOLUCIÓN: en dispositivos táctiles el arrastre con UN dedo arranca
 // apagado — un dedo desplaza la página, como en el resto de la app. El mapa

@@ -224,7 +224,7 @@ function RutasView({
    * Lo mismo cuando LLEGAN los datos de otra unidad (ver cargar): si mientras
    * decía "Actualizando…" se bajó la página, se vuelve a subir antes de que
    * el documento se encoja. El remedio vive en lib/subirAntes.ts (también lo
-   * usan Pauta y Fijación).
+   * usa Pauta).
    */
   /** Cada toque de unidad/medio tiene su ficha: si llega otro antes de que
    *  se aplique el anterior (diferido dos cuadros), manda el más nuevo. */

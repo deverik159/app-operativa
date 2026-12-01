@@ -5,7 +5,7 @@ import ReactDOM from 'react-dom/client';
 // mosaicos apilados en columna y los controles rotos.
 // Antes de index.css para que sus ajustes de Leaflet le ganen en cascada.
 //
-// Se queda AQUÍ aunque Rutas y Fijación ya se carguen diferidos (auditoría
+// Se queda AQUÍ aunque Rutas y Mis rutas ya se carguen diferidos (auditoría
 // primer mes, 24-sep-2026): el CSS de un chunk diferido se inserta DESPUÉS
 // de index.css, y entonces leaflet.css ganaría los empates —mismo
 // selector, misma especificidad—: `.leaflet-container{background:#ddd}`

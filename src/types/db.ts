@@ -54,7 +54,6 @@ export type TipoEvidencia = 'foto' | 'video';
 export type EstatusArchivo = 'ACTIVA' | 'INHABILITADA' | 'RETIRADA';
 
 /** Estado en la tabla externa de Mario (HANDOFF §4.1). */
-export type EstadoFijacionExterna = 'PENDIENTE' | 'COMPLETO' | 'RESUELTO';
 
 // --- incidencias ---
 

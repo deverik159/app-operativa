@@ -551,6 +551,12 @@ importación.
 
 ### 4.4. Fijación Externa
 
+> **Borrada el 1-dic-2026** (Erik descartó el sistema de Mario): se quitó el
+> módulo de la app y la migración `20261201180000_quitar_fijacion_externa.sql`
+> quita la vista, la RPC, la tabla foránea, el servidor FDW y `postgres_fdw`.
+> Lo de abajo queda como historia. Las incidencias del área Fijación se
+> reparan desde Incidencias, como cualquier otra área.
+
 Lee `vw_fijacion_externa`. El correo del grupo va en **`operadores_cuadrilla`**,
 NO en `responsable_de_cuadrilla`. El estado real vive en `estado`
 (PENDIENTE/COMPLETO/RESUELTO), NO en `validacion` (null en todos).
