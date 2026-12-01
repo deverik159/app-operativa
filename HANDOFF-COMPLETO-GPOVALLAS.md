@@ -2359,3 +2359,17 @@ dos pasos (commit `adf40f4`; migración
   EVD00057 se corrigió a Impreso / Ecovallas Fijas (conserva el folio).
   Antes de cambiar el área de una fila del catálogo, revisar si hay otra con
   el mismo nombre en otro mueble.
+- **Búsqueda y filtros en Usuarios** (commit `d88e213`; sin migración).
+  Buscador por nombre, correo o teléfono (sin acentos, palabras en cualquier
+  orden) y filtros en píldora por rol, unidad, área, sub-departamento y zona,
+  con «Limpiar» y el contador «N de M usuarios».
+  - Los filtros se cumplen en UNA misma fila de rol, como los permisos; el
+    chip del rol que cumple lleva contorno.
+  - «Sin …» pide el campo vacío sin expandirlo a «todas»: «Sin roles», «Sin
+    unidad (todas)», «Sin área», «Digital sin sub-depto.» (técnico o
+    coordinador de Digital) y «Sin zona» (validador o técnico de Ecovallas,
+    Biobox o sin unidad). Con «Digital sin sub-depto.» se ve a quién falta
+    ponerle PPD, SRD u OPC.
+  - Lógica en `lib/filtrosUsuarios.ts` (sin imports, para que la prueba lo
+    cargue transpilado; sus `llevaSubarea`/`llevaZona` son espejo de los de
+    `UsuariosView`), prueba en `tests/filtrosUsuarios.test.mjs`.
