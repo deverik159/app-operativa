@@ -27,6 +27,16 @@ import Ic from '../../components/Ic';
 import ActividadView from './ActividadView';
 import { ZONA_LABEL, unidadConZona, type Zona } from '../../lib/zona';
 import { SUBAREAS, SUBAREA_LABEL, esAreaDigital } from '../../lib/subarea';
+import {
+  SIN,
+  FILTROS_VACIOS,
+  filaCoincide,
+  filtraPorRol,
+  filtrarUsuarios,
+  hayFiltros,
+  opcionesArea,
+  type FiltrosUsuarios,
+} from '../../lib/filtrosUsuarios';
 
 /** El técnico y el coordinador de Digital llevan sub-departamento (30-nov-2026). */
 const llevaSubarea = (rol: string, depto: string) =>
@@ -118,7 +128,10 @@ function UsuariosView({ email = '' }: { email?: string }) {
   /** Correo del usuario cuyo formulario de rol está abierto (uno a la vez). */
   const [rolesFor, setRolesFor] = useState<string | null>(null);
   const [nr, setNr] = useState<NuevoRol>(ROL_VACIO);
-  const [q, setQ] = useState('');
+  /** Búsqueda y filtros de la lista (30-nov-2026). */
+  const [fil, setFil] = useState<FiltrosUsuarios>(FILTROS_VACIOS);
+  const ponFiltro = (campo: keyof FiltrosUsuarios, valor: string) =>
+    setFil((f) => ({ ...f, [campo]: valor }));
   /** Resultado de copiar la bienvenida, junto al botón de ese usuario. */
   const [copia, setCopia] = useState<{ email: string; texto: string } | null>(null);
   /** Unidad y área de cada entrada del catálogo: de ahí salen las áreas técnicas. */
@@ -299,10 +312,10 @@ function UsuariosView({ email = '' }: { email?: string }) {
       (r) => (r.usuario_email || '').toLowerCase() === em.toLowerCase()
     );
 
-  const lista = usuarios.filter((u) => {
-    if (!q) return true;
-    return `${u.nombre || ''} ${u.email}`.toLowerCase().includes(q.toLowerCase());
-  });
+  const lista = filtrarUsuarios(usuarios, roles, fil);
+  const areasEscritas = opcionesArea(roles);
+  /** Con filtros de rol, se marca el chip de la fila que cumple. */
+  const marcarChips = filtraPorRol(fil) && fil.rol !== SIN;
 
   const esPersonalUsuario = nr.rol === 'reportante' || nr.rol === 'validador';
   const esPersonalTecnico = nr.rol === 'coordinador' || nr.rol === 'reparacion';
@@ -396,11 +409,96 @@ function UsuariosView({ email = '' }: { email?: string }) {
       <div className="toolbar">
         <input
           className="search"
-          placeholder="Buscar usuario…"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
+          type="search"
+          aria-label="Buscar usuario"
+          placeholder="Buscar por nombre, correo o teléfono…"
+          value={fil.q}
+          onChange={(e) => ponFiltro('q', e.target.value)}
         />
       </div>
+      {/* Los filtros se cumplen en UNA misma fila de rol, como los permisos.
+          «Sin …» pide el campo vacío (en la base, vacío = todas). */}
+      <div className="toolbar filtros-pildora">
+        <select
+          aria-label="Rol"
+          className={fil.rol ? 'on' : undefined}
+          value={fil.rol}
+          onChange={(e) => ponFiltro('rol', e.target.value)}
+        >
+          <option value="">Rol: todos</option>
+          {Object.keys(ROLE_LABEL).map((k) => (
+            <option key={k} value={k}>
+              {ROLE_LABEL[k]}
+            </option>
+          ))}
+          <option value={SIN}>Sin roles</option>
+        </select>
+        <select
+          aria-label="Unidad"
+          className={fil.unidad ? 'on' : undefined}
+          value={fil.unidad}
+          onChange={(e) => ponFiltro('unidad', e.target.value)}
+        >
+          <option value="">Unidad: todas</option>
+          {UNIDADES.map((x) => (
+            <option key={x} value={x}>
+              {x}
+            </option>
+          ))}
+          <option value={SIN}>Sin unidad (todas)</option>
+        </select>
+        <select
+          aria-label="Área"
+          className={fil.area ? 'on' : undefined}
+          value={fil.area}
+          onChange={(e) => ponFiltro('area', e.target.value)}
+        >
+          <option value="">Área: todas</option>
+          {areasEscritas.map((a) => (
+            <option key={a} value={a}>
+              {a}
+            </option>
+          ))}
+          <option value={SIN}>Sin área</option>
+        </select>
+        <select
+          aria-label="Sub-departamento de Digital"
+          className={fil.subarea ? 'on' : undefined}
+          value={fil.subarea}
+          onChange={(e) => ponFiltro('subarea', e.target.value)}
+        >
+          <option value="">Sub-depto.: todos</option>
+          {SUBAREAS.map((s) => (
+            <option key={s} value={s}>
+              {s} · {SUBAREA_LABEL[s]}
+            </option>
+          ))}
+          <option value={SIN}>Digital sin sub-depto.</option>
+        </select>
+        <select
+          aria-label="Zona"
+          className={fil.zona ? 'on' : undefined}
+          value={fil.zona}
+          onChange={(e) => ponFiltro('zona', e.target.value)}
+        >
+          <option value="">Zona: todas</option>
+          <option value="metro">{ZONA_LABEL.metro}</option>
+          <option value="foranea">{ZONA_LABEL.foranea}</option>
+          <option value={SIN}>Sin zona (Metro y Foránea)</option>
+        </select>
+        {hayFiltros(fil) && (
+          <button type="button" className="btn ghost sm" onClick={() => setFil(FILTROS_VACIOS)}>
+            Limpiar
+          </button>
+        )}
+      </div>
+      {!loading && (
+        <div className="phint" role="status" style={{ marginTop: -6 }}>
+          {hayFiltros(fil)
+            ? `${lista.length} de ${usuarios.length} usuarios`
+            : `${usuarios.length} usuarios`}
+        </div>
+      )}
 
       {loading ? (
         <div className="loading">Cargando…</div>
@@ -460,6 +558,12 @@ function UsuariosView({ email = '' }: { email?: string }) {
                       alignItems: 'center',
                       gap: 4,
                       borderRadius: 14,
+                      // Con filtros, la fila que cumple lleva contorno (sin
+                      // atenuar las demás, que perderían contraste).
+                      boxShadow:
+                        marcarChips && filaCoincide(r, fil)
+                          ? 'inset 0 0 0 1.5px currentColor'
+                          : undefined,
                     }}
                   >
                     <span style={{ minWidth: 0 }}>
