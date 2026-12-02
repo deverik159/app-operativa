@@ -2379,3 +2379,46 @@ dos pasos (commit `adf40f4`; migración
   - Lógica en `lib/filtrosUsuarios.ts` (sin imports, para que la prueba lo
     cargue transpilado; sus `llevaSubarea`/`llevaZona` son espejo de los de
     `UsuariosView`), prueba en `tests/filtrosUsuarios.test.mjs`.
+
+### 12.27. Menciones por sub-departamento, catálogo de Biobox y el validador marca fotos (30-nov → 2-dic-2026)
+
+- **@Digital SRD / OPC / PPD en el chat** (commit `cfe3c44`; migración
+  `20261130225604_chat_menciones_subareas`):
+  - `chat_mencionables(text)` devuelve también `subarea`. Además de
+    «@Digital» y las personas, salen filas «Digital SRD/OPC/PPD» con su
+    número de técnicos; la persona muestra «Digital · SRD».
+  - En `notificar_chat`, una mención de área con `subarea` avisa solo a los
+    técnicos de Digital con exactamente ese sub-departamento (los de «Todo
+    Digital» no entran), sin importar el del folio; `por_area` = «Digital
+    SRD». «@Digital» sigue avisando a los que cubren el sub-departamento del
+    folio.
+  - App: `lib/menciones.ts` (`claveDe` con sub-departamento;
+    `mencionesVigentes` busca primero los nombres largos para no confundir
+    «@Digital» con «@Digital SRD»), `ChatModal`; prueba `menciones`.
+- **Catálogo de Biobox** (migraciones
+  `20261201001822_catalogo_backlight_biobox_tira_negra` y
+  `20261201230107_catalogo_modulos_fallas_biobox_opc`; commits `6e37d4b` y
+  `1ab722c`):
+  - «Backlight apagado» (filas 589–593, una por mueble: M4, M4 URBANA,
+    M4-R2, M5, M5 OXXO): Interno · Desviaciones de Procedimiento · Presencia
+    del Medio · Op. Bio Box · Alto. `catalogo_incidencias.id` no tiene
+    secuencia: las filas nuevas llevan id explícito.
+  - #226 «Tira negra con grafiti» (Ecovallas Fijas) pasó de Fijación a
+    Mantenimiento.
+  - «Módulos con fallas» (filas 82, 306, 359, 412, 507, 562) pasó de Op. Bio
+    Box a Digital / OPC, con su rama en `arbol_digital` (#538–#541, copia de
+    «Pantalla con fallas»: Hardware › Módulo LED Dañado › Cambio de Módulo
+    LED, SLA 24/28/32, equipo Módulo LED).
+  - **Ojo:** en Biobox, Nueva incidencia (`catalogoBiobox`) arma la lista de
+    Digital con los nombres del árbol, no con el catálogo. Pasar una falla de
+    Biobox a Digital sin rama en el árbol la hace desaparecer de la lista (y
+    al repararla queda «Sin clasificar»).
+  - Las incidencias abiertas guardan la falla en `nombre_incidencia` y no
+    cambian con el catálogo (EV00151, EV00195 y BBMM00138 conservan su área).
+- **El validador marca la falla en una foto ya subida** (commit `be41555`;
+  sin migración): en Evidencia, cada foto trae un lápiz para el validador.
+  Baja la foto (Storage con sesión; si no, la URL pública sin caché), la abre
+  en `components/MarcarFoto` y sube la marcada como evidencia nueva de la
+  misma etapa, con la referencia «Marcada por el validador»
+  (`referenciaMarcada` en `lib/marcarFoto.ts`). La original se conserva. Las
+  políticas `ev_ins` y `ev_obj_upload` ya lo permitían.
