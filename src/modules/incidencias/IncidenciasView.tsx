@@ -3631,6 +3631,11 @@ function IncidenciasView({
           onDone={(rid, patch) => {
             patchInc(rid, patch);
             setUbicacionOf(null);
+            // Si de paso quedó como duplicada (2-dic-2026), igual que «Duplicada…».
+            if (patch.estatus === 'duplicada') {
+              onNotifAtendida(rid);
+              setTimeout(onRecargarNotifs, 400);
+            }
           }}
         />
       )}

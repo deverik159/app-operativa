@@ -27,6 +27,11 @@
 // REGLA DE DUPLICADOS (25-nov-2026): al cambiar sitio, cara o falla se
 // revisa, como al capturar y en la Corrección, que no quede otra igual EN
 // PROCESO en esa cara (lib/duplicados.ts). Si choca, no se guarda.
+// Excepción del validador (Erik, 2-dic-2026, caso EV00299/EV00155): si el
+// choque ES el mismo trabajo, puede guardar la cara y descartarla como
+// duplicada en el mismo paso. Antes quedaba atorada: «Duplicada…» pide que
+// las dos estén en la misma cara (inc_descartar_duplicada), y aquí no se
+// podía mover a esa cara porque ya había otra en proceso.
 //
 // LA EVIDENCIA NO SE EDITA AQUÍ, a propósito. `EvidenciaModal` ya deja al
 // reportante subir y borrar LO SUYO mientras la incidencia esté en
@@ -99,7 +104,8 @@ import CerrarModal from '../../components/CerrarModal';
 import Ic from '../../components/Ic';
 import SelectorFalla, { Derivado } from './SelectorFalla';
 import CampoCampania from './CampoCampania';
-import { duplicadasEnProceso, ErrorConsultaDuplicados } from '../../lib/duplicados';
+import { descartarDuplicada, duplicadasEnProceso, ErrorConsultaDuplicados } from '../../lib/duplicados';
+import { tope } from '../../lib/envios';
 import { useAtrasCierra } from '../../lib/atrasVentana';
 
 type Sitio = { site_id: string; direccion: string | null; nombre?: string | null };
@@ -563,6 +569,8 @@ function EditModal({ inc, onAbrirEvidencia, onClose, onDone, modo = 'reportante'
     // nuevos, ¿ya hay otra igual EN PROCESO? Misma regla que al capturar y que
     // la Corrección. Si la consulta falla por red se pide señal; por otra
     // cosa no frena (mejor esfuerzo, igual que al capturar).
+    /** Validador: con qué folios chocó y aceptó descartarla como duplicada. */
+    let duplicadaDe: string[] = [];
     if (cambioSitio || cambioCara || cambioElemento || (!esValidador && cambioFalla)) {
       const nueva = { ...inc, ...patch };
       try {
@@ -582,16 +590,27 @@ function EditModal({ inc, onAbrirEvidencia, onClose, onDone, modo = 'reportante'
           )
         ).filter((c) => c.folio !== inc.folio);
         if (choques.length) {
-          setBusy(false);
-          const folios = [...new Set(choques.map((c) => c.folio).filter(Boolean))].join(', ');
-          alert(
-            `Ya hay una «${nueva.nombre_incidencia || ''}» en proceso ahí: ${folios || '—'}. ` +
-              'No se guardó.' +
-              (esValidador
-                ? ' Si es el mismo trabajo, descártala con «Duplicada…» o desde la Corrección.'
-                : ' Si es el mismo trabajo, avísale al validador.')
-          );
-          return;
+          const lista = [...new Set(choques.map((c) => c.folio).filter((f): f is string => !!f))];
+          const folios = lista.join(', ');
+          const titulo = `Ya hay una «${nueva.nombre_incidencia || ''}» en proceso ahí: ${folios || '—'}.`;
+          if (!esValidador) {
+            setBusy(false);
+            alert(titulo + ' No se guardó. Si es el mismo trabajo, avísale al validador.');
+            return;
+          }
+          // El validador decide si es el mismo trabajo (2-dic-2026).
+          if (
+            !lista.length ||
+            !confirm(
+              titulo +
+                `\n\n¿Es el mismo trabajo? Aceptar: se guarda la cara nueva y ${inc.folio || 'esta'} queda como ` +
+                `duplicada${lista.length === 1 ? ` de ${lista[0]}` : ''}.\nCancelar: no se guarda nada.`
+            )
+          ) {
+            setBusy(false);
+            return;
+          }
+          duplicadaDe = lista;
         }
       } catch (err) {
         const st = err instanceof ErrorConsultaDuplicados ? err.status : 0;
@@ -630,6 +649,29 @@ function EditModal({ inc, onAbrirEvidencia, onClose, onDone, modo = 'reportante'
               'revisa cómo quedó antes de volver a capturar.'
       );
       return;
+    }
+    // Ya en la misma cara que la original: ahora sí se descarta (la base
+    // revisa de nuevo cara, medio y falla en inc_descartar_duplicada).
+    if (duplicadaDe.length === 1) {
+      setBusy(true);
+      try {
+        const dup = await descartarDuplicada(inc.record_id, duplicadaDe[0], null, tope(30000));
+        setBusy(false);
+        onDone(inc.record_id, { ...patch, ...dup });
+        return;
+      } catch (e) {
+        setBusy(false);
+        alert(
+          'Se guardó la cara nueva, pero no se pudo descartar como duplicada: ' +
+            ((e as { message?: string })?.message || String(e)) +
+            '\n\nRevísala con ↻ (Recargar) y usa «Duplicada…» en la tarjeta.'
+        );
+      }
+    } else if (duplicadaDe.length > 1) {
+      alert(
+        `Se guardó la cara nueva. Ahí hay varias en proceso (${duplicadaDe.join(', ')}): ` +
+          'usa «Duplicada…» en la tarjeta para elegir de cuál es duplicada.'
+      );
     }
     onDone(inc.record_id, patch);
   };
