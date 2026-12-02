@@ -967,6 +967,8 @@ está en 900px (donde `.fij-split` se colapsa a una columna).
   salen a ~100–190 kB. Con 2–3 catorcenas reales medidas se decide el
   purgador de evidencia de pauta (propuesta: conservar 3 catorcenas) y/o
   capar el video (hoy hasta 50 MB por clip).
+- **(2-dic-2026) Mudanza a AWS en curso:** ver §12.28. Mientras no se haga
+  el cambio, todo lo de este apartado sigue vigente.
 - El CLI de Supabase ya está instalado y logueado en la Mac
   (`brew install supabase/tap/supabase`). Para redesplegar la función de
   push: `supabase functions deploy enviar-push --no-verify-jwt --project-ref
@@ -2422,3 +2424,58 @@ dos pasos (commit `adf40f4`; migración
   misma etapa, con la referencia «Marcada por el validador»
   (`referenciaMarcada` en `lib/marcarFoto.ts`). La original se conserva. Las
   políticas `ev_ins` y `ev_obj_upload` ya lo permitían.
+
+### 12.28. Mudanza a AWS con Infraestructura (1 → 2-dic-2026)
+
+- **Qué se decidió:** la app deja Supabase y Vercel y se muda a un entorno
+  AWS que administra Infraestructura de la empresa. Meta de Infra: cambio
+  antes del 23-dic-2026, sin fecha comprometida. Hasta que la app corra
+  allá, producción sigue en Supabase y Vercel sin cambios.
+- **Cómo es el destino** (dicho por Infra, falta verificarlo con acceso de
+  lectura):
+  - Servidor EC2 con Amazon Linux 2023 y PostgreSQL 17, compartido. **No** es
+    Supabase self-hosted: Infra hizo su propia capa de compatibilidad
+    (PostgREST para la API de datos y un backend en Go que reemplaza login,
+    archivos, tiempo real, push y tareas programadas).
+  - Archivos en S3 privado, servidos por su API con cookie de sesión en la
+    misma ruta `/storage/v1/object/public/evidencias/<ruta>`, para que las
+    URLs guardadas sigan sirviendo.
+  - Se conservan los hashes bcrypt y los UUID de los usuarios. Login con
+    Google para los dominios de la empresa. Cada usuario tendrá que volver a
+    iniciar sesión y reactivar las notificaciones (las suscripciones push no
+    se migran). El correo saliente (SMTP) sigue pendiente.
+- **Proceso acordado con Infra:**
+  - Infra aplica las migraciones de `supabase/migrations/`; el repo sigue
+    siendo la fuente de la estructura.
+  - Entregas semanales: corte el lunes a las 12:00, armado el lunes en la
+    tarde, validación el martes y producción el miércoles. Lo crítico, el
+    mismo día hábil.
+  - La importación de datos la hace Erik con DBeaver a tablas de paso, y se
+    comprueba con un usuario aparte de solo lectura.
+- **Migraciones congeladas** (2-dic-2026) mientras dura la mudanza: la
+  referencia es `be41555`, con 138 migraciones (la última,
+  `20261201230107_catalogo_modulos_fallas_biobox_opc`). No se aplica ninguna
+  migración nueva sin que Erik la autorice como urgente y se le mande el
+  archivo a Infra. Los cambios solo de frontend sí siguen. Se levanta cuando
+  la app ya corra en AWS.
+- **Entregado a Infra el 2-dic-2026:** la estructura de `public` sin datos
+  (`pg_dump --schema-only`, con `CREATE SCHEMA IF NOT EXISTS public`) y el
+  historial `supabase_migrations.schema_migrations` sin la columna de autor.
+  Ambos los genera pg_dump 17.6 o más nuevo (traen `estrict`). También se
+  le documentaron los procesos externos que escriben en la base: inventario y
+  contratos de QTM (GitHub Actions), Biobox Perú, reportes de la app Biobox y
+  la cola hacia Google Sheets (`sheets_cola` → `sync-sheets`).
+- **Cómo se va a comprobar:** con el acceso de solo lectura se compara una
+  huella por objeto (tablas, columnas, restricciones, índices, funciones,
+  permisos, políticas, disparadores) y el historial de migraciones contra
+  producción. Las herramientas viven fuera de este repo.
+- **Lección:** el sitio de prueba de Infra estaba 54 commits atrás (sin las
+  pestañas nuevas de Indicadores ni los filtros de Usuarios, y todavía con
+  Fijación Externa). Nada de lo que diga Infra cuenta como verificado hasta
+  compararlo.
+- **Supabase Pro sigue como respaldo:** si la mudanza no está lista antes del
+  23-dic, hay que pagar Pro (2.7 GB de archivos contra 1 GB del plan
+  gratuito). El 2-dic-2026 se pidió la autorización a dirección.
+- **Después del cambio** hay que actualizar este documento (§1, §9.2),
+  `CLAUDE.md` y `AGENTS.md`: las rutas del conector de Supabase, el CLI y
+  Vercel dejan de aplicar.
