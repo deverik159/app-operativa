@@ -14,8 +14,14 @@
 // el teléfono. Si la consulta falla por red se dice eso —antes salía el
 // falso "Sin evidencia todavía."— y se vuelve a pedir sola al regresar la
 // señal. Subir y borrar necesitan señal.
+//
+// EL VALIDADOR MARCA UNA FOTO YA SUBIDA (Erik, 2-dic-2026): cuando el
+// reportante no encerró la falla, el validador toca «Marcar» en la foto, la
+// marca con la misma herramienta (components/MarcarFoto) y se sube como
+// evidencia NUEVA de la misma etapa, con la referencia «Marcada por el
+// validador». La original se conserva: es la prueba de lo que se reportó.
 // ============================================================
-import { Lock, Trash, WifiOff } from 'lucide-react';
+import { Lock, PenLine, Trash, WifiOff } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { sb } from '../../lib/supabase';
 import { tope } from '../../lib/envios';
@@ -32,6 +38,8 @@ import {
 import { reportarError } from '../../lib/reportarError';
 import { vigilarRender } from '../../lib/vigia';
 import SubirArchivos from '../../components/SubirArchivos';
+import MarcarFoto from '../../components/MarcarFoto';
+import { referenciaMarcada } from '../../lib/marcarFoto';
 import CerrarModal from '../../components/CerrarModal';
 import Ic from '../../components/Ic';
 import EnlaceFoto from '../../components/EnlaceFoto';
@@ -110,10 +118,19 @@ function PieEvidencia({
   ev,
   conAutor = false,
   onBorrar,
+  onMarcar,
+  marcando = false,
+  marcarOcupado = false,
 }: {
   ev: Evidencia;
   conAutor?: boolean;
   onBorrar?: () => void;
+  /** Validador: abrir la foto para marcar la falla (2-dic-2026). */
+  onMarcar?: () => void;
+  /** Se está descargando esta foto para marcarla. */
+  marcando?: boolean;
+  /** Subiendo, o bajando otra foto: el botón espera. */
+  marcarOcupado?: boolean;
 }) {
   const partes: string[] = [];
   if (ev.referencia) partes.push(ev.referencia);
@@ -130,10 +147,20 @@ function PieEvidencia({
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
-        gap: 6,
+        // Con lápiz y bote, el texto va arriba a todo lo ancho y los botones
+        // abajo (en 96 px el texto quedaba en una columna de una sílaba).
+        flexWrap: onMarcar ? 'wrap' : undefined,
+        gap: onMarcar ? 2 : 6,
       }}
     >
-      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+      <span
+        style={{
+          minWidth: 0,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          flex: onMarcar ? '1 1 100%' : undefined,
+        }}
+      >
         <span
           style={{
             background: 'var(--panel2)',
@@ -146,16 +173,32 @@ function PieEvidencia({
         </span>
         {partes.length > 0 && <> {partes.join(' · ')}</>}
       </span>
-      {onBorrar && (
-        <button
-          type="button"
-          className="btn-icono"
-          onClick={onBorrar}
-          aria-label="Eliminar evidencia"
-          title="Eliminar"
-        >
-          <Ic i={Trash} className="solo" />
-        </button>
+      {(onMarcar || onBorrar) && (
+        <span style={{ display: 'flex', gap: 4, marginLeft: 'auto' }}>
+          {onMarcar && (
+            <button
+              type="button"
+              className="btn-icono"
+              onClick={onMarcar}
+              disabled={marcando || marcarOcupado}
+              aria-label="Marcar la falla en esta foto"
+              title="Marcar la falla (se guarda como foto nueva)"
+            >
+              {marcando ? <span className="spinner" /> : <Ic i={PenLine} className="solo" />}
+            </button>
+          )}
+          {onBorrar && (
+            <button
+              type="button"
+              className="btn-icono"
+              onClick={onBorrar}
+              aria-label="Eliminar evidencia"
+              title="Eliminar"
+            >
+              <Ic i={Trash} className="solo" />
+            </button>
+          )}
+        </span>
       )}
     </div>
   );
@@ -266,8 +309,17 @@ function EvidenciaModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sinRed]);
 
-  const subir = async (files: File[]) => {
+  /**
+   * `como` fija etapa y referencia (la foto que marca el validador va con
+   * la etapa de su original); sin él, las del formulario.
+   */
+  const subir = async (
+    files: File[],
+    como?: { etapa: EtapaEvidencia; referencia: string }
+  ) => {
     if (files.length === 0) return;
+    const etapaSubida = como?.etapa ?? etapaUsar;
+    const refSubida = como ? como.referencia : ref || null;
     // Subir no se encola (modo sin señal, 24-sep-2026): sin señal se dice
     // claro. Sin sesión real la subida saldría como anónima y Storage la
     // rechazaría como si fuera un error de permisos.
@@ -292,7 +344,7 @@ function EvidenciaModal({
       const folio = (inc.folio || '').trim();
       const cara = codigoCara(inc.clave_medio) || inc.clave_sitio || 'sitio';
       const baseFecha =
-        (etapaUsar === 'reparacion'
+        (etapaSubida === 'reparacion'
           ? inc.repaired_at || inc.fecha_reparacion
           : inc.fecha_reporte) || new Date().toISOString();
       const fechaStr = String(baseFecha).slice(0, 10);
@@ -300,7 +352,7 @@ function EvidenciaModal({
         f.name.split('.').pop() || (tipo === 'video' ? 'mp4' : 'jpg')
       ).toLowerCase();
       const nombre =
-        `${folio ? folio + '_' : ''}${cara}_${fechaStr}_${etapaUsar}_${Date.now()}.${ext}`.replace(
+        `${folio ? folio + '_' : ''}${cara}_${fechaStr}_${etapaSubida}${como ? '_marcada' : ''}_${Date.now()}.${ext}`.replace(
           /[^\w.\-]/g,
           '_'
         );
@@ -331,12 +383,12 @@ function EvidenciaModal({
       // queda en Storage pero la galería sale vacía y el usuario resube.
       const { error: insErr, status: insStatus } = await sb.from('evidencias').insert({
         record_id: inc.record_id,
-        etapa: etapaUsar,
+        etapa: etapaSubida,
         tipo,
         url: pub.publicUrl,
         path,
         subido_por: email,
-        referencia: ref || null,
+        referencia: refSubida,
       }).abortSignal(tope(TOPE_FILA_MS));
       if (insErr) {
         if (esRedPg(insStatus)) {
@@ -358,6 +410,56 @@ function EvidenciaModal({
     setPorSubir((prev) => prev.filter((f) => !subidos.includes(f)));
     setSubiendo(false);
     cargar();
+  };
+
+  /** Validador (2-dic-2026): la foto ya subida que se está marcando. */
+  const [marcandoEv, setMarcandoEv] = useState<{ ev: Evidencia; file: File } | null>(null);
+  /** id de la foto que se está descargando para marcarla. */
+  const [bajando, setBajando] = useState<number | null>(null);
+  const puedeMarcar = esValidador && !esSoloViewer;
+
+  /** Baja la foto (con sesión, por Storage) y abre el editor. */
+  const abrirMarcar = async (ev: Evidencia) => {
+    if (!haySenal()) {
+      alert(SIN_SENAL);
+      return;
+    }
+    setBajando(ev.id);
+    try {
+      let blob: Blob | null = null;
+      if (ev.path) {
+        const r = await storageConTope(sb.storage.from(BUCKET_EVIDENCIAS).download(ev.path), TOPE_FILA_MS);
+        if (!r.error && 'data' in r && r.data) blob = r.data as Blob;
+      }
+      // Las viejas sin path (o si Storage falla): la URL pública, sin caché
+      // del <img> (esa copia no trae los encabezados para leerla).
+      if (!blob) {
+        const resp = await fetch(ev.url, { cache: 'no-store', signal: tope(TOPE_FILA_MS) });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        blob = await resp.blob();
+      }
+      const nombre = (ev.path || ev.url).split('/').pop()?.split('?')[0] || 'foto.jpg';
+      setMarcandoEv({
+        ev,
+        file: new File([blob], nombre, { type: blob.type || 'image/jpeg', lastModified: Date.now() }),
+      });
+    } catch (e) {
+      if (!haySenal()) alert(SIN_SENAL);
+      else {
+        reportarError('EvidenciaModal.marcar', e, { id: ev.id, path: ev.path }, ev.path || ev.url);
+        alert('No se pudo abrir la foto para marcarla. Intenta de nuevo.');
+      }
+    } finally {
+      setBajando(null);
+    }
+  };
+
+  /** La marcada se sube como evidencia nueva; la original no se toca. */
+  const guardarMarcada = async (marcada: File) => {
+    const ev = marcandoEv?.ev;
+    setMarcandoEv(null);
+    if (!ev) return;
+    await subir([marcada], { etapa: ev.etapa, referencia: referenciaMarcada(ev.referencia) });
   };
 
   const borrar = async (item: Evidencia) => {
@@ -558,6 +660,9 @@ function EvidenciaModal({
                       <PieEvidencia
                         ev={f}
                         onBorrar={puedeBorrar(f) ? () => borrar(f) : undefined}
+                        onMarcar={puedeMarcar ? () => void abrirMarcar(f) : undefined}
+                        marcando={bajando === f.id}
+                        marcarOcupado={subiendo || bajando !== null}
                       />
                     </div>
                   ))}
@@ -602,6 +707,13 @@ function EvidenciaModal({
           </button>
         </div>
       </div>
+      {marcandoEv && (
+        <MarcarFoto
+          file={marcandoEv.file}
+          onCancelar={() => setMarcandoEv(null)}
+          onListo={(marcada) => void guardarMarcada(marcada)}
+        />
+      )}
     </div>
   );
 }

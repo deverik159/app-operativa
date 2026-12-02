@@ -137,6 +137,20 @@ export function dibujarMarca(ctx: Lienzo, m: Marca, g: number): void {
 }
 
 /** Nombre de la foto marcada: el mismo con «_marcada», siempre .jpg. */
+/** Referencia de la copia que marca el validador en Evidencia (2-dic-2026). */
+export const REF_MARCADA_VALIDADOR = 'Marcada por el validador';
+
+/**
+ * Referencia de la copia marcada por el validador: conserva la de la
+ * original si tenía, sin repetir la etiqueta si se marca una ya marcada.
+ */
+export function referenciaMarcada(original: string | null | undefined): string {
+  const r = (original || '').trim();
+  if (!r) return REF_MARCADA_VALIDADOR;
+  if (r.startsWith(REF_MARCADA_VALIDADOR)) return r;
+  return `${REF_MARCADA_VALIDADOR} · ${r}`;
+}
+
 export function nombreMarcada(nombre: string): string {
   const base = nombre.replace(/\.[^.]+$/, '').replace(/_marcada$/, '');
   return `${base}_marcada.jpg`;

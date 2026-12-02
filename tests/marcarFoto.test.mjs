@@ -59,3 +59,14 @@ test('Marcar foto: la flecha apunta al final y el dibujo usa el contexto', () =>
   assert.equal(m.nombreMarcada('IMG_0001.HEIC'), 'IMG_0001_marcada.jpg');
   assert.equal(m.nombreMarcada('IMG_0001_marcada.jpg'), 'IMG_0001_marcada.jpg');
 });
+
+test('Marcar foto: la copia del validador dice quién la marcó y conserva la referencia (2-dic-2026)', () => {
+  assert.equal(m.referenciaMarcada(null), 'Marcada por el validador');
+  assert.equal(m.referenciaMarcada('  '), 'Marcada por el validador');
+  assert.equal(m.referenciaMarcada('cara norte'), 'Marcada por el validador · cara norte');
+  // Marcar otra vez una ya marcada no repite la etiqueta.
+  assert.equal(
+    m.referenciaMarcada('Marcada por el validador · cara norte'),
+    'Marcada por el validador · cara norte'
+  );
+});
