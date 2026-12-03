@@ -89,6 +89,7 @@ import { validaEnIncidencia } from '../../lib/validaEn';
 import { zonaCubre } from '../../lib/zona';
 import { subareaCubre } from '../../lib/subarea';
 import { duplicadasEnProceso } from '../../lib/duplicados';
+import { urlSegura } from '../../lib/urlSegura';
 import type { EventoHistorial } from '../../lib/historialInc';
 import { traerHistorial } from '../../lib/historialIncApi';
 import { foliosApp } from '../../lib/folioApp';
@@ -768,12 +769,16 @@ function IncidenciasView({
     );
   }, [misRoles, rolesDetalle]);
 
+  // Las URL de las fotos las escribe el cliente (`reasignaciones.evidencia`,
+  // `evidencias.url`): solo se pintan las http(s) (3-dic-2026).
   const fotoDe = (i: Incidencia): string | undefined => {
-    if (i.reasignacion_pendiente && fotos.reasign[i.record_id])
-      return fotos.reasign[i.record_id];
+    const seg = (u: string | undefined) => (urlSegura(u) ? u : undefined);
+    const reasign = seg(fotos.reasign[i.record_id]);
+    if (i.reasignacion_pendiente && reasign) return reasign;
+    const reporte = seg(fotos.reporte[i.record_id]);
     if (i.estatus === 'reparado' || i.estatus === 'cerrada')
-      return fotos.reparacion[i.record_id] || fotos.reporte[i.record_id];
-    return fotos.reporte[i.record_id];
+      return seg(fotos.reparacion[i.record_id]) || reporte;
+    return reporte;
   };
   /**
    * Tarjetas o tabla. La tabla es la trazabilidad completa (pliego
@@ -1779,7 +1784,8 @@ function IncidenciasView({
         const mReasign: Record<string, string> = {};
         ((reasEv as { record_id: string; evidencia: string }[]) || []).forEach(
           (r) => {
-            if (!mReasign[r.record_id]) mReasign[r.record_id] = r.evidencia;
+            if (!mReasign[r.record_id] && urlSegura(r.evidencia))
+              mReasign[r.record_id] = r.evidencia;
           }
         );
         setFotos({

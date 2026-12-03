@@ -43,6 +43,7 @@ import { colorTono } from '../../lib/tonos';
 import type { Incidencia, Reasignacion } from '../../types/db';
 import CerrarModal from '../../components/CerrarModal';
 import EnlaceFoto from '../../components/EnlaceFoto';
+import { urlSegura } from '../../lib/urlSegura';
 
 /** 'op_biobox' lo abre PasarOpBioboxModal, no este (30-oct-2026). */
 export type ModoReasign = 'solicitar' | 'aprobar' | 'op_biobox';
@@ -609,7 +610,8 @@ function ReasignModal({ inc, mode, email, onClose, onDone }: Props) {
                 Solicita: {req.solicitado_por}
               </div>
               <div style={{ marginTop: 6 }}>Motivo: “{req.motivo || '—'}”</div>
-              {req.evidencia && (
+              {/* La escribe el cliente: solo http(s) (3-dic-2026). */}
+              {urlSegura(req.evidencia) && (
                 <EnlaceFoto
                   href={req.evidencia}
                   style={{ display: 'inline-block', marginTop: 8 }}

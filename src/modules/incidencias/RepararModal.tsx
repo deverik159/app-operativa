@@ -82,6 +82,7 @@ import type { ArbolDigital, Evidencia, Incidencia } from '../../types/db';
 import CerrarModal from '../../components/CerrarModal';
 import Ic from '../../components/Ic';
 import EnlaceFoto from '../../components/EnlaceFoto';
+import { urlSegura } from '../../lib/urlSegura';
 import { useAtrasCierra } from '../../lib/atrasVentana';
 
 /**
@@ -232,8 +233,27 @@ function Miniatura({
   onBorrar?: () => void;
   deshabilitado?: boolean;
 }) {
-  const visual =
-    e.tipo === 'foto' ? (
+  // `evidencias.url` la escribe el cliente: si no es http(s) no se pinta ni
+  // se enlaza (3-dic-2026). Se queda el recuadro para que siga contando.
+  const visual = !urlSegura(e.url) ? (
+    <span
+      title="Archivo no disponible"
+      aria-label="Archivo no disponible"
+      style={{
+        width: size,
+        height: size,
+        borderRadius: 7,
+        border: '1px dashed var(--line)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        color: 'var(--muted)',
+        fontSize: 11,
+      }}
+    >
+      —
+    </span>
+  ) : e.tipo === 'foto' ? (
       <EnlaceFoto href={e.url} title={e.referencia || ''}>
         <img
           // Miniatura de 56-64 px: bajar el original de 1600 px aquí era

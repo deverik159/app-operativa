@@ -50,6 +50,7 @@ import { referenciaMarcada } from '../../lib/marcarFoto';
 import CerrarModal from '../../components/CerrarModal';
 import Ic from '../../components/Ic';
 import EnlaceFoto from '../../components/EnlaceFoto';
+import { urlSegura } from '../../lib/urlSegura';
 import type {
   ChatAdjunto,
   Evidencia,
@@ -230,19 +231,9 @@ type OtraFoto = {
 
 const EXT_VIDEO = /\.(mp4|mov|m4v|webm|3gp)$/i;
 
-/**
- * Esas URL las escribe el cliente: solo se pintan las http(s), para que un
- * `javascript:` guardado a mano no se vuelva un enlace que ejecuta código.
- */
-function urlSegura(u: string | null | undefined): u is string {
-  if (!u) return false;
-  try {
-    const p = new URL(u).protocol;
-    return p === 'https:' || p === 'http:';
-  } catch {
-    return false;
-  }
-}
+// Esas URL las escribe el cliente: solo se pintan las http(s) (urlSegura),
+// para que un `javascript:` guardado a mano no se vuelva un enlace que
+// ejecuta código. Igual con las de `evidencias`, más abajo.
 
 function deReasignaciones(filas: Reasignacion[]): OtraFoto[] {
   return filas
@@ -630,8 +621,9 @@ function EvidenciaModal({
     cargar();
   };
 
-  const fotos = items.filter((x) => x.tipo === 'foto');
-  const videos = items.filter((x) => x.tipo === 'video');
+  // `evidencias.url` también la escribe el cliente: solo http(s).
+  const fotos = items.filter((x) => x.tipo === 'foto' && urlSegura(x.url));
+  const videos = items.filter((x) => x.tipo === 'video' && urlSegura(x.url));
   const otrasFotos = otras.filter((o) => o.tipo === 'foto');
   const otrosVideos = otras.filter((o) => o.tipo === 'video');
   /**
@@ -642,7 +634,7 @@ function EvidenciaModal({
     ...fotos.map((f) => ({ url: f.url, titulo: f.referencia || undefined })),
     ...otrasFotos.map((o) => ({ url: o.url, titulo: o.origen + (o.nota ? ' · ' + o.nota : '') })),
   ];
-  const hayAlgo = items.length > 0 || otras.length > 0;
+  const hayAlgo = fotos.length + videos.length > 0 || otras.length > 0;
 
   // Atrás con la ventana abierta la cierra con este mismo cierre seguro, en vez
   // de cambiar de pestaña y perder lo capturado (lib/atrasVentana.ts, 12-nov-2026).

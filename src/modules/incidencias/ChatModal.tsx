@@ -69,6 +69,7 @@ import PreviaVideo from '../../components/PreviaVideo';
 import CerrarModal from '../../components/CerrarModal';
 import Ic from '../../components/Ic';
 import EnlaceFoto from '../../components/EnlaceFoto';
+import { urlSegura } from '../../lib/urlSegura';
 import { ROLE_LABEL } from '../../lib/constants';
 import { SUBAREA_LABEL, esSubarea } from '../../lib/subarea';
 import { useAtrasCierra } from '../../lib/atrasVentana';
@@ -902,9 +903,13 @@ function ChatModal({ inc, email, nombre, onClose }: Props) {
   }, [pulsoSalto]);
 
   /** Adjuntos agrupados por mensaje, como los pinta el hilo. */
+  // `chat_adjuntos.url` la escribe el cliente: solo se pintan las http(s)
+  // (3-dic-2026, lib/urlSegura). Las purgadas se quedan: solo dicen
+  // «eliminado» y su URL no se usa.
   const agruparAdjuntos = (lista: ChatAdjunto[]) => {
     const m: Record<number, ChatAdjunto[]> = {};
     lista.forEach((a) => {
+      if (!a.purgado_en && !urlSegura(a.url)) return;
       (m[a.mensaje_id] ||= []).push(a);
     });
     return m;

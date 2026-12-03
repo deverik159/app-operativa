@@ -14,6 +14,11 @@
 // El visor va por portal a <body> con z-index 1050: por encima de los
 // modales (.overlay, 960). Esc se atrapa en la fase de captura para que no
 // cierre también el modal de abajo.
+//
+// Solo se pinta como enlace (y entra al visor) una URL http(s) o una
+// previsualización local (blob:, data:image): las de las fotos las escribe
+// el cliente y un `javascript:` sería un enlace que ejecuta código
+// (3-dic-2026, lib/urlSegura). Si no pasa, queda lo de adentro sin enlace.
 // ============================================================
 import { ChevronLeft, ChevronRight, ExternalLink, X } from 'lucide-react';
 import {
@@ -25,6 +30,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { fotosDentroDeLaApp } from '../lib/plataforma';
+import { urlSeguraOLocal } from '../lib/urlSegura';
 
 export type MedioVisor = { url: string; tipo?: 'foto' | 'video'; titulo?: string };
 
@@ -55,14 +61,31 @@ export default function EnlaceFoto({
   'aria-label': ariaLabel,
 }: Props) {
   const [abierto, setAbierto] = useState<number | null>(null);
-  const lista: MedioVisor[] = galeria && galeria.length ? galeria : [{ url: href, tipo, titulo: title }];
+  const segura = urlSeguraOLocal(href);
+  // De la galería solo entran al visor las seguras; la posición de esta foto
+  // se recorre por las que se quitaron antes que ella.
+  const deGaleria = (galeria || []).filter((m) => urlSeguraOLocal(m.url));
+  const quitadasAntes = (galeria || [])
+    .slice(0, Math.max(indice, 0))
+    .filter((m) => !urlSeguraOLocal(m.url)).length;
+  const lista: MedioVisor[] = deGaleria.length ? deGaleria : [{ url: href, tipo, titulo: title }];
 
   const alClic = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     if (!fotosDentroDeLaApp()) return;
     e.preventDefault();
-    setAbierto(galeria && galeria.length ? Math.min(Math.max(indice, 0), galeria.length - 1) : 0);
+    setAbierto(
+      deGaleria.length ? Math.min(Math.max(indice - quitadasAntes, 0), deGaleria.length - 1) : 0
+    );
   };
+
+  if (!segura) {
+    return (
+      <span title={title} style={style} className={className} aria-label={ariaLabel}>
+        {children}
+      </span>
+    );
+  }
 
   return (
     <>
