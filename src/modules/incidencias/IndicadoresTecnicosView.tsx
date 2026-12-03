@@ -4,7 +4,8 @@
 // «Indicadores por pestañas»).
 //
 // Por semana o por mes (el mes actual por omisión; Erik, 18-nov-2026, en
-// lugar de la catorcena):
+// lugar de la catorcena) y, desde el 3-dic-2026, por día (hoy o uno de los
+// 30 anteriores):
 //  · Reparaciones por técnico: cuántas reparó, mediana desde que llegó a su
 //    área hasta reparada, cuántas le rechazaron y en cuántas apoyó.
 //  · Op. Bio Box: el avance de SU ruta (regla de Rutas › Avance de visitas),
@@ -239,12 +240,13 @@ export default function IndicadoresTecnicosView({ roles, email, recargarSignal }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recargarSignal]);
 
-  // Las últimas 12 semanas o meses; el actual por omisión.
+  // Los últimos 31 días, 12 semanas o 12 meses; el actual por omisión.
   const periodos = useMemo(() => periodosDe(tipo), [tipo]);
   const periodo = periodos.find((x) => x.clave === perSel) || periodos[0];
   const desdeIso = periodo.desde.toISOString();
   const hastaIso = periodo.hasta.toISOString();
-  const enPeriodo = tipo === 'semana' ? 'en la semana' : 'en el mes';
+  const enPeriodo = tipo === 'dia' ? 'en el día' : tipo === 'semana' ? 'en la semana' : 'en el mes';
+  const delPeriodo = tipo === 'dia' ? 'del día' : tipo === 'semana' ? 'de la semana' : 'del mes';
   const todosTecnicos = useMemo(() => tecnicosDe(personas || []), [personas]);
   const hayOpBiobox = todosTecnicos.some((t) => t.areas.some((a) => minus(a) === OP_BIOBOX));
 
@@ -341,7 +343,7 @@ export default function IndicadoresTecnicosView({ roles, email, recargarSignal }
 
   const selector = (
     <div className="toolbar filtros-pildora" style={{ marginBottom: 14 }}>
-      {/* Orden de Erik (18-nov-2026): unidad, semana o mes, el periodo y el área. */}
+      {/* Orden de Erik (18-nov-2026): unidad, día, semana o mes, el periodo y el área. */}
       {unidades.length > 1 && (
         <select className={fUnidad !== 'Todas' ? 'on' : undefined} value={fUnidad} onChange={(e) => setFUnidad(e.target.value)} aria-label="Unidad">
           <option value="Todas">Unidad: todas</option>
@@ -349,10 +351,11 @@ export default function IndicadoresTecnicosView({ roles, email, recargarSignal }
         </select>
       )}
       <div className="segmento" role="group" aria-label="Ver por">
+        <button type="button" aria-pressed={tipo === 'dia'} onClick={() => { setTipo('dia'); setPerSel(''); }}>Día</button>
         <button type="button" aria-pressed={tipo === 'semana'} onClick={() => { setTipo('semana'); setPerSel(''); }}>Semana</button>
         <button type="button" aria-pressed={tipo === 'mes'} onClick={() => { setTipo('mes'); setPerSel(''); }}>Mes</button>
       </div>
-      <select className="on" value={periodo.clave} onChange={(e) => setPerSel(e.target.value)} aria-label={tipo === 'semana' ? 'Semana' : 'Mes'}>
+      <select className="on" value={periodo.clave} onChange={(e) => setPerSel(e.target.value)} aria-label={tipo === 'dia' ? 'Día' : tipo === 'semana' ? 'Semana' : 'Mes'}>
         {periodos.map((x) => <option key={x.clave} value={x.clave}>{x.etiqueta}</option>)}
       </select>
       {areas.length > 1 && (
@@ -494,7 +497,7 @@ export default function IndicadoresTecnicosView({ roles, email, recargarSignal }
     return (
       <div>
         <p className="phint">
-          Tus números {enPeriodo === 'en la semana' ? 'de la semana' : 'del mes'}
+          Tus números {delPeriodo}
           {hayCompaneros ? ' y, abajo, cómo vas frente a los técnicos de tu área.' : '. Solo los ves tú, tu coordinador y el manager.'}
         </p>
         {selector}
@@ -545,7 +548,7 @@ export default function IndicadoresTecnicosView({ roles, email, recargarSignal }
       {selector}
       <div className="cards cinco">
         <Numero n={tecnicos.length} l={`Técnicos (${sinActividad} sin actividad)`} />
-        <Numero n={totalRep} l="Reparaciones" onAbrir={totalRep ? () => setDetalleInc({ titulo: `Reparaciones ${tipo === 'semana' ? 'de la semana' : 'del mes'}`, items: todasReparadas }) : undefined} />
+        <Numero n={totalRep} l="Reparaciones" onAbrir={totalRep ? () => setDetalleInc({ titulo: `Reparaciones ${delPeriodo}`, items: todasReparadas }) : undefined} />
         <Numero n={medTotal == null ? '—' : fmtHoras(medTotal)} l="Tiempo de reparación (mediana)" />
         <Numero n={rechazadas.length} l="Con reparación rechazada" color={rechazadas.length ? 'var(--warn)' : undefined}
           onAbrir={rechazadas.length ? () => setDetalleInc({ titulo: 'Reparaciones rechazadas', items: rechazadas }) : undefined} />

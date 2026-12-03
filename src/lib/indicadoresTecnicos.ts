@@ -152,9 +152,13 @@ export function avancePorTecnico(
   return out;
 }
 
-// ── Periodo (Erik, 18-nov-2026: «semanas o mes» en lugar de catorcena) ──
+// ── Periodo (Erik, 18-nov-2026: «semanas o mes» en lugar de catorcena;
+//    3-dic-2026: también por día, hoy o uno anterior) ──
 
-export type TipoPeriodo = 'semana' | 'mes';
+export type TipoPeriodo = 'dia' | 'semana' | 'mes';
+
+/** Cuántos periodos ofrece el selector: 31 días, 12 semanas o 12 meses. */
+export const CUANTOS_PERIODOS: Record<TipoPeriodo, number> = { dia: 31, semana: 12, mes: 12 };
 export type Periodo = {
   clave: string;
   etiqueta: string;
@@ -165,13 +169,28 @@ export type Periodo = {
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const MES_CORTO = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 
 /**
- * Las últimas `cuantos` semanas (lunes a domingo) o meses, la actual primero.
- * La actual va completa aunque no haya terminado.
+ * Los últimos `cuantos` días, semanas (lunes a domingo) o meses, el actual
+ * primero. El actual va completo aunque no haya terminado.
  */
-export function periodosDe(tipo: TipoPeriodo, ahora: Date = new Date(), cuantos = 12): Periodo[] {
+export function periodosDe(tipo: TipoPeriodo, ahora: Date = new Date(), cuantos = CUANTOS_PERIODOS[tipo]): Periodo[] {
   const out: Periodo[] = [];
+  if (tipo === 'dia') {
+    for (let k = 0; k < cuantos; k++) {
+      const desde = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() - k);
+      const hasta = new Date(desde.getFullYear(), desde.getMonth(), desde.getDate() + 1);
+      const fecha = `${desde.getDate()} ${MES_CORTO[desde.getMonth()]}`;
+      const dia = DIAS[desde.getDay()];
+      out.push({
+        clave: `d-${desde.getFullYear()}-${desde.getMonth() + 1}-${desde.getDate()}`,
+        etiqueta: k === 0 ? `Hoy, ${dia} ${fecha}` : k === 1 ? `Ayer, ${dia} ${fecha}` : `${dia[0].toUpperCase()}${dia.slice(1)} ${fecha}`,
+        desde, hasta,
+      });
+    }
+    return out;
+  }
   if (tipo === 'mes') {
     for (let k = 0; k < cuantos; k++) {
       const desde = new Date(ahora.getFullYear(), ahora.getMonth() - k, 1);

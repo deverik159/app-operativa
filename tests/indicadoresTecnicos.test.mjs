@@ -82,3 +82,20 @@ test('Periodos: semanas de lunes a domingo y meses, el actual primero', () => {
   assert.equal(mes[12].etiqueta, 'Noviembre 2025');
   assert.ok(new Set(mes.map((m) => m.clave)).size === 13);
 });
+
+test('Periodos: por día, hoy primero y 31 por omisión (Erik, 3-dic-2026)', () => {
+  const ahora = new Date(2026, 11, 3, 9, 30); // jueves 3-dic-2026
+  const dias = periodosDe('dia', ahora);
+  assert.equal(dias.length, 31);
+  assert.equal(dias[0].etiqueta, 'Hoy, jueves 3 dic');
+  assert.equal(dias[1].etiqueta, 'Ayer, miércoles 2 dic');
+  assert.equal(dias[2].etiqueta, 'Martes 1 dic');
+  assert.equal(dias[3].etiqueta, 'Lunes 30 nov'); // cruza de mes
+  // Del inicio del día (incluido) al inicio del siguiente (excluido), hora local.
+  assert.deepEqual([dias[0].desde.getHours(), dias[0].desde.getDate(), dias[0].hasta.getDate()], [0, 3, 4]);
+  assert.deepEqual([dias[3].desde.getMonth(), dias[3].hasta.getMonth(), dias[3].hasta.getDate()], [10, 11, 1]);
+  assert.equal(new Set(dias.map((d) => d.clave)).size, 31);
+  // Semana y mes siguen dando 12 por omisión.
+  assert.equal(periodosDe('semana', ahora).length, 12);
+  assert.equal(periodosDe('mes', ahora).length, 12);
+});
