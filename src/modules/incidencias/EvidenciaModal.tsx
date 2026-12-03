@@ -230,9 +230,23 @@ type OtraFoto = {
 
 const EXT_VIDEO = /\.(mp4|mov|m4v|webm|3gp)$/i;
 
+/**
+ * Esas URL las escribe el cliente: solo se pintan las http(s), para que un
+ * `javascript:` guardado a mano no se vuelva un enlace que ejecuta código.
+ */
+function urlSegura(u: string | null | undefined): u is string {
+  if (!u) return false;
+  try {
+    const p = new URL(u).protocol;
+    return p === 'https:' || p === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 function deReasignaciones(filas: Reasignacion[]): OtraFoto[] {
   return filas
-    .filter((r) => !!r.evidencia)
+    .filter((r) => urlSegura(r.evidencia))
     .map((r) => {
       const areas = [r.area_origen, r.area_destino].filter(Boolean).join(' → ');
       return {
@@ -249,7 +263,7 @@ function deReasignaciones(filas: Reasignacion[]): OtraFoto[] {
 
 function deChat(filas: ChatAdjunto[]): OtraFoto[] {
   return filas
-    .filter((a) => !a.purgado_en && !!a.url)
+    .filter((a) => !a.purgado_en && urlSegura(a.url))
     .map((a) => ({
       clave: 'c-' + a.id,
       origen: 'Chat' as const,
