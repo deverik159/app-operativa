@@ -2479,3 +2479,43 @@ dos pasos (commit `adf40f4`; migración
 - **Después del cambio** hay que actualizar este documento (§1, §9.2),
   `CLAUDE.md` y `AGENTS.md`: las rutas del conector de Supabase, el CLI y
   Vercel dejan de aplicar.
+
+### 12.29. Fotos solo con URL http(s), Evidencia con todas las fotos y Técnicos por Día (3-dic-2026)
+
+Todo es solo frontend, sin migraciones (siguen congeladas, §12.28).
+
+- **Evidencia con todas las fotos del folio** (commits `40b4947` y
+  `d1631eb`): además de `evidencias`, `EvidenciaModal` muestra en solo
+  lectura, con su origen, la foto de cada solicitud de reasignación
+  (`reasignaciones.evidencia`) y las fotos y videos del chat
+  (`chat_adjuntos`; las purgadas no se piden). Son lecturas aparte y de
+  mejor esfuerzo.
+- **Las URL de fotos solo se pintan si son http(s)** (commit `cb8f669`):
+  `reasignaciones.evidencia`, `chat_adjuntos.url` y `evidencias.url` las
+  escribe el cliente, y un `javascript:` guardado a mano se volvería un
+  enlace que ejecuta código al tocar la foto.
+  - Helper `src/lib/urlSegura.ts` (prueba `urlSegura`): `urlSegura` acepta
+    solo http(s) absolutas; `urlSeguraOLocal` además `blob:` y
+    `data:image/…` de mapa de bits (SVG no).
+  - `components/EnlaceFoto`: con otro esquema no pinta el `<a>` ni abre el
+    visor; la galería del visor salta las malas y recorre la posición.
+  - Tarjeta (`IncidenciasView` `fotoDe`), chat (`ChatModal`
+    `agruparAdjuntos`), `ReasignModal`, `EvidenciaModal` (también las de
+    `evidencias`) y `RepararModal` (`Miniatura` deja un recuadro «—» que
+    sigue contando para el requisito de evidencia).
+  - `biobox_app_reportes.evidencia_url` no se pinta: el enlace al Webadmin lo
+    arma `enlaceWebadmin` con el número de reporte.
+  - Falta la misma regla en otros módulos que enlazan fotos guardadas por el
+    cliente: `biobox/HistorialModal`, `comprobaciones/TarjetaFotoComp`,
+    `pauta/AnalistaPauta`, `pauta/RegistrarTomaModal` y el visor de
+    `rutas/AvanceVisitas`.
+  - **Ojo con la mudanza a AWS:** las URL relativas no pasan. Si al importar
+    los datos las URL guardadas se reescriben como ruta relativa
+    (`/storage/v1/object/public/evidencias/…`), estas fotos dejarían de verse
+    en Incidencias. Deben quedar absolutas (`https://<host>/…`), o hay que
+    ajustar `urlSegura` para aceptar rutas del mismo sitio.
+- **Indicadores › Técnicos también por Día** (commit `b2a75f3`): el selector
+  queda «Día · Semana · Mes»; Día abre en hoy y deja elegir uno de los 30
+  anteriores, de 00:00 a 24:00 en la hora del teléfono
+  (`lib/indicadoresTecnicos.ts` `periodosDe('dia')` y `CUANTOS_PERIODOS`;
+  prueba `indicadoresTecnicos`).
