@@ -20,6 +20,13 @@
 // marca con la misma herramienta (components/MarcarFoto) y se sube como
 // evidencia NUEVA de la misma etapa, con la referencia «Marcada por el
 // validador». La original se conserva: es la prueba de lo que se reportó.
+//
+// TODAS LAS FOTOS DEL FOLIO (Erik, 3-dic-2026): aquí salían solo las de
+// `evidencias` (reporte y reparación). Ahora también, en solo lectura y con
+// su origen, la foto de cada solicitud de reasignación
+// (`reasignaciones.evidencia`) y las fotos y videos del chat
+// (`chat_adjuntos`; las purgadas ya no existen en Storage y no se piden).
+// Son lecturas aparte y de mejor esfuerzo: si fallan, la evidencia se ve igual.
 // ============================================================
 import { Lock, PenLine, Trash, WifiOff } from 'lucide-react';
 import { useState, useEffect } from 'react';
@@ -44,9 +51,11 @@ import CerrarModal from '../../components/CerrarModal';
 import Ic from '../../components/Ic';
 import EnlaceFoto from '../../components/EnlaceFoto';
 import type {
+  ChatAdjunto,
   Evidencia,
   EtapaEvidencia,
   Incidencia,
+  Reasignacion,
   TipoEvidencia,
 } from '../../types/db';
 import { useAtrasCierra } from '../../lib/atrasVentana';
@@ -204,6 +213,76 @@ function PieEvidencia({
   );
 }
 
+/**
+ * Foto o video del folio que no está en `evidencias` (3-dic-2026): la de una
+ * reasignación o un adjunto del chat. Solo se muestra: ni se borra ni se marca.
+ */
+type OtraFoto = {
+  clave: string;
+  origen: 'Reasignación' | 'Chat';
+  tipo: TipoEvidencia;
+  url: string;
+  /** Detalle corto: áreas y estado de la reasignación. */
+  nota: string | null;
+  autor: string | null;
+  fecha: string | null;
+};
+
+const EXT_VIDEO = /\.(mp4|mov|m4v|webm|3gp)$/i;
+
+function deReasignaciones(filas: Reasignacion[]): OtraFoto[] {
+  return filas
+    .filter((r) => !!r.evidencia)
+    .map((r) => {
+      const areas = [r.area_origen, r.area_destino].filter(Boolean).join(' → ');
+      return {
+        clave: 'r-' + r.reassign_id,
+        origen: 'Reasignación' as const,
+        tipo: EXT_VIDEO.test((r.evidencia || '').split('?')[0]) ? ('video' as const) : ('foto' as const),
+        url: r.evidencia as string,
+        nota: [areas, r.estado].filter(Boolean).join(' · ') || null,
+        autor: r.solicitado_por,
+        fecha: r.fecha_solicitud,
+      };
+    });
+}
+
+function deChat(filas: ChatAdjunto[]): OtraFoto[] {
+  return filas
+    .filter((a) => !a.purgado_en && !!a.url)
+    .map((a) => ({
+      clave: 'c-' + a.id,
+      origen: 'Chat' as const,
+      tipo: a.tipo === 'video' ? ('video' as const) : ('foto' as const),
+      url: a.url,
+      nota: null,
+      autor: a.subido_por,
+      fecha: a.creado_en,
+    }));
+}
+
+/** Pie de una foto de reasignación o del chat: origen, detalle y autor. */
+function PieOtra({ o }: { o: OtraFoto }) {
+  const partes: string[] = [];
+  if (o.nota) partes.push(o.nota);
+  if (o.autor) partes.push(o.autor.split('@')[0]);
+  return (
+    <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 4, lineHeight: 1.35 }}>
+      <span
+        style={{
+          background: 'var(--panel2)',
+          borderRadius: 5,
+          padding: '1px 5px',
+          fontWeight: 600,
+        }}
+      >
+        {o.origen}
+      </span>
+      {partes.length > 0 && <> {partes.join(' · ')}</>}
+    </div>
+  );
+}
+
 function EvidenciaModal({
   inc,
   email,
@@ -266,8 +345,48 @@ function EvidenciaModal({
         (f.etapa === 'reparacion' &&
           ['en_proceso', 'reparado'].includes(inc.estatus))));
 
+  /** Fotos de reasignaciones y del chat (3-dic-2026). */
+  const [otras, setOtras] = useState<OtraFoto[]>([]);
+
+  /**
+   * Mejor esfuerzo: si una falla se queda lo que ya se veía de ella, sin
+   * aviso propio (el de «sin señal» lo da la evidencia).
+   */
+  const cargarOtras = async () => {
+    if (!haySenal()) return;
+    const [re, ch] = await Promise.all([
+      sb
+        .from('reasignaciones')
+        .select('*')
+        .eq('record_id', inc.record_id)
+        .not('evidencia', 'is', null)
+        .abortSignal(tope(12000))
+        .then(
+          (r) => (r.error ? null : ((r.data || []) as Reasignacion[])),
+          () => null
+        ),
+      sb
+        .from('chat_adjuntos')
+        .select('*')
+        .eq('record_id', inc.record_id)
+        .is('purgado_en', null)
+        .abortSignal(tope(12000))
+        .then(
+          (r) => (r.error ? null : ((r.data || []) as ChatAdjunto[])),
+          () => null
+        ),
+    ]);
+    setOtras((prev) => {
+      const r = re ? deReasignaciones(re) : prev.filter((o) => o.origen === 'Reasignación');
+      const c = ch ? deChat(ch) : prev.filter((o) => o.origen === 'Chat');
+      // Lo más reciente primero, como la evidencia.
+      return [...r, ...c].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+    });
+  };
+
   const cargar = async () => {
     setLoading(true);
+    void cargarOtras();
     // Sin copia en el teléfono: si no hay señal o la red falla, el respaldo
     // devuelve null y se avisa, conservando lo que ya se veía (modo sin
     // señal, 24-sep-2026). Con los reintentos de postgrest-js, pero con tope.
@@ -498,9 +617,18 @@ function EvidenciaModal({
   };
 
   const fotos = items.filter((x) => x.tipo === 'foto');
-  /** Para pasar entre las fotos en el visor de la app instalada. */
-  const galeriaFotos = fotos.map((f) => ({ url: f.url, titulo: f.referencia || undefined }));
   const videos = items.filter((x) => x.tipo === 'video');
+  const otrasFotos = otras.filter((o) => o.tipo === 'foto');
+  const otrosVideos = otras.filter((o) => o.tipo === 'video');
+  /**
+   * Para pasar entre las fotos en el visor de la app instalada: las de
+   * evidencia y, detrás, las de reasignación y chat.
+   */
+  const galeriaFotos = [
+    ...fotos.map((f) => ({ url: f.url, titulo: f.referencia || undefined })),
+    ...otrasFotos.map((o) => ({ url: o.url, titulo: o.origen + (o.nota ? ' · ' + o.nota : '') })),
+  ];
+  const hayAlgo = items.length > 0 || otras.length > 0;
 
   // Atrás con la ventana abierta la cierra con este mismo cierre seguro, en vez
   // de cambiar de pestaña y perder lo capturado (lib/atrasVentana.ts, 12-nov-2026).
@@ -620,13 +748,13 @@ function EvidenciaModal({
 
         {loading ? (
           <div className="loading">Cargando…</div>
-        ) : items.length === 0 ? (
+        ) : !hayAlgo ? (
           sinRed ? null : <div className="empty">Sin evidencia todavía.</div>
         ) : (
           <>
-            {fotos.length > 0 && (
+            {fotos.length + otrasFotos.length > 0 && (
               <>
-                <label>Fotos ({fotos.length})</label>
+                <label>Fotos ({fotos.length + otrasFotos.length})</label>
                 <div
                   style={{
                     display: 'grid',
@@ -666,13 +794,38 @@ function EvidenciaModal({
                       />
                     </div>
                   ))}
+                  {/* Reasignación y chat: solo lectura (3-dic-2026). */}
+                  {otrasFotos.map((o, k) => (
+                    <div key={o.clave}>
+                      <EnlaceFoto
+                        href={o.url}
+                        title={o.origen}
+                        galeria={galeriaFotos}
+                        indice={fotos.length + k}
+                      >
+                        <img
+                          src={o.url}
+                          alt={`Foto de ${o.origen.toLowerCase()}`}
+                          loading="lazy"
+                          style={{
+                            width: '100%',
+                            height: 90,
+                            objectFit: 'cover',
+                            borderRadius: 9,
+                            border: '1px solid var(--line)',
+                          }}
+                        />
+                      </EnlaceFoto>
+                      <PieOtra o={o} />
+                    </div>
+                  ))}
                 </div>
               </>
             )}
 
-            {videos.length > 0 && (
+            {videos.length + otrosVideos.length > 0 && (
               <>
-                <label>Videos ({videos.length})</label>
+                <label>Videos ({videos.length + otrosVideos.length})</label>
                 <div style={{ display: 'grid', gap: 8 }}>
                   {videos.map((v) => (
                     <div key={v.id}>
@@ -693,6 +846,19 @@ function EvidenciaModal({
                         conAutor
                         onBorrar={puedeBorrar(v) ? () => borrar(v) : undefined}
                       />
+                    </div>
+                  ))}
+                  {otrosVideos.map((o) => (
+                    <div key={o.clave}>
+                      <video
+                        src={o.url + '#t=0.1'}
+                        poster={urlMiniatura(o.url)}
+                        preload="metadata"
+                        playsInline
+                        controls
+                        style={{ width: '100%', borderRadius: 9, maxHeight: 220, background: '#000' }}
+                      />
+                      <PieOtra o={o} />
                     </div>
                   ))}
                 </div>
