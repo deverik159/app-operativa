@@ -1,6 +1,8 @@
 // ============================================================
 // src/modules/rutas/AvanceVisitas.tsx
-// Avance de visitas de una ruta por catorcena (rutas, 5-oct-2026).
+// Avance de visitas de una ruta por catorcena (rutas, 5-oct-2026). Desde el
+// 3-dic-2026 la catorcena queda solo para Ecovallas; Biobox y Vía Verde
+// eligen día, semana o mes, como Indicadores › Técnicos (Erik).
 //
 // El monitorista marca la visita desde «Mis rutas» (foto obligatoria, GPS
 // si se puede y la hora del teléfono; funciona sin señal con cola) y cae en
@@ -24,6 +26,7 @@ import { metros } from '../../lib/haversine';
 import { colorTono, fondoTono } from '../../lib/tonos';
 import { vigilarRender } from '../../lib/vigia';
 import { anioDe, claveCatorcena, etiquetaCatorcena } from '../../lib/catorcena';
+import { periodosDe, type TipoPeriodo } from '../../lib/indicadoresTecnicos';
 import Ic from '../../components/Ic';
 import {
   catorcenaActual,
@@ -93,6 +96,13 @@ export default function AvanceVisitas({ ruta, paradas }: { ruta: Resumen; parada
   const esBiobox = ruta.unidad_negocio.startsWith('Biobox');
   /** Técnicos de Op. Bio Box asignados a esta ruta (ruta_tecnicos). */
   const [tecnicos, setTecnicos] = useState<string[]>([]);
+  /** La catorcena es de Ecovallas (la pauta). Las demás unidades miden por
+   *  día, semana o mes, como Indicadores › Técnicos (Erik, 3-dic-2026). */
+  const usaCatorcena = ruta.unidad_negocio === 'Ecovallas';
+  const [tipo, setTipo] = useState<TipoPeriodo>('mes');
+  const [perSel, setPerSel] = useState('');
+  const periodos = useMemo(() => periodosDe(tipo), [tipo]);
+  const periodo = periodos.find((x) => x.clave === perSel) || periodos[0];
 
   useEffect(() => {
     if (!esBiobox) return;
@@ -139,8 +149,11 @@ export default function AvanceVisitas({ ruta, paradas }: { ruta: Resumen; parada
       ]);
       if (!activo) return;
       if (c.error || c.status === 0) {
-        setErrCats(textoFalla(c.error?.message || null, pareceSinRed(c.error, c.status)));
-        setCargando(false);
+        // Sin catorcena no pasa nada fuera de Ecovallas: solo faltan nombres.
+        if (usaCatorcena) {
+          setErrCats(textoFalla(c.error?.message || null, pareceSinRed(c.error, c.status)));
+          setCargando(false);
+        }
         return;
       }
       const lista = (c.data as Catorcena[] | null) || [];
@@ -156,26 +169,36 @@ export default function AvanceVisitas({ ruta, paradas }: { ruta: Resumen; parada
         const actual = catorcenaActual(lista);
         setCatSel(actual ? claveDe(actual) : null);
       }
-      if (lista.length === 0) setCargando(false);
+      if (lista.length === 0 && usaCatorcena) setCargando(false);
     })();
     return () => {
       activo = false;
     };
-  }, [intento]);
+  }, [intento, usaCatorcena]);
 
-  const cat = cats.find((c) => claveDe(c) === catSel) || null;
-  const desdeIso = cat?.fecha_inicio ? inicioDelDia(cat.fecha_inicio)?.toISOString() ?? null : null;
-  const hastaIso = (() => {
-    const d = cat?.fecha_fin ? inicioDelDia(cat.fecha_fin) : null;
-    return d ? new Date(d.getTime() + 86400000).toISOString() : null;
-  })();
+  const cat = usaCatorcena ? cats.find((c) => claveDe(c) === catSel) || null : null;
+  const desdeIso = !usaCatorcena
+    ? periodo.desde.toISOString()
+    : cat?.fecha_inicio ? inicioDelDia(cat.fecha_inicio)?.toISOString() ?? null : null;
+  const hastaIso = !usaCatorcena
+    ? periodo.hasta.toISOString()
+    : (() => {
+        const d = cat?.fecha_fin ? inicioDelDia(cat.fecha_fin) : null;
+        return d ? new Date(d.getTime() + 86400000).toISOString() : null;
+      })();
+  /** «en la Cat-24 · 2026», «en el día»… para el renglón del avance. */
+  const enPeriodo = !usaCatorcena
+    ? tipo === 'dia' ? 'en el día' : tipo === 'semana' ? 'en la semana' : 'en el mes'
+    : cat ? `en la ${etiquetaCatorcena(cat.numero, anioDe(cat))}` : '';
+  /** Hay periodo elegido: la catorcena (Ecovallas) o el día, semana o mes. */
+  const hayPeriodo = usaCatorcena ? cat != null : true;
 
   // Visitas del periodo (por sitio, en trozos, paginadas).
   useEffect(() => {
     if (!desdeIso || !hastaIso) {
       // Catorcena sin fechas (o aún sin elegir): nada que leer, pero sin
       // dejar el "…" girando para siempre.
-      if (catSel != null) setCargando(false);
+      if (catSel != null || !usaCatorcena) setCargando(false);
       return;
     }
     let activo = true;
@@ -267,7 +290,7 @@ export default function AvanceVisitas({ ruta, paradas }: { ruta: Resumen; parada
     return () => {
       activo = false;
     };
-  }, [claveSitios, desdeIso, hastaIso, intento, catSel, esBiobox]);
+  }, [claveSitios, desdeIso, hastaIso, intento, catSel, esBiobox, usaCatorcena]);
 
   /** site_id → su ÚLTIMA visita del periodo. */
   const ultima = useMemo(() => {
@@ -309,7 +332,27 @@ export default function AvanceVisitas({ ruta, paradas }: { ruta: Resumen; parada
     <div className="rt-seccion">
       <div className="rt-seccion-tit" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <span style={{ flex: '1 1 auto' }}><Ic i={CircleCheck} />Avance de visitas</span>
-        {cats.length > 0 && (
+        {!usaCatorcena && (
+          <span style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', minWidth: 0, maxWidth: '100%' }}>
+            <span className="segmento" role="group" aria-label="Ver por" style={{ width: 'auto' }}>
+              <button type="button" aria-pressed={tipo === 'dia'} onClick={() => { setTipo('dia'); setPerSel(''); }}>Día</button>
+              <button type="button" aria-pressed={tipo === 'semana'} onClick={() => { setTipo('semana'); setPerSel(''); }}>Semana</button>
+              <button type="button" aria-pressed={tipo === 'mes'} onClick={() => { setTipo('mes'); setPerSel(''); }}>Mes</button>
+            </span>
+            <select
+              value={periodo.clave}
+              onChange={(e) => setPerSel(e.target.value)}
+              className="sel-compacto"
+              // En el celular «Semana del 30 nov al 6 dic (esta semana)» no
+              // cabe: el selector se acorta en vez de salirse del recuadro.
+              style={{ width: 'auto', minWidth: 0, maxWidth: '100%' }}
+              aria-label={tipo === 'dia' ? 'Día' : tipo === 'semana' ? 'Semana' : 'Mes'}
+            >
+              {periodos.map((x) => <option key={x.clave} value={x.clave}>{x.etiqueta}</option>)}
+            </select>
+          </span>
+        )}
+        {usaCatorcena && cats.length > 0 && (
           <select
             value={catSel ?? ''}
             onChange={(e) => setCatSel(e.target.value === '' ? null : e.target.value)}
@@ -336,17 +379,17 @@ export default function AvanceVisitas({ ruta, paradas }: { ruta: Resumen; parada
           </button>
         </div>
       )}
-      {!errCats && cats.length === 0 && !cargando && (
+      {usaCatorcena && !errCats && cats.length === 0 && !cargando && (
         <div style={{ fontSize: 12, color: 'var(--muted)' }}>No hay catorcenas dadas de alta.</div>
       )}
 
-      {cat && (
+      {hayPeriodo && (
         <>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, margin: '4px 0 6px' }}>
             <b style={{ fontSize: 18 }}>
               {cargando ? '…' : visitadas} de {vigentes.length}
             </b>
-            <span style={{ fontSize: 12, color: 'var(--muted)' }}>paradas visitadas en la {etiquetaCatorcena(cat.numero, anioDe(cat))}</span>
+            <span style={{ fontSize: 12, color: 'var(--muted)' }}>paradas visitadas {enPeriodo}</span>
           </div>
           <div className="rt-barra" aria-hidden="true">
             <div style={{ width: `${cargando ? 0 : pct}%` }} />
@@ -385,7 +428,7 @@ export default function AvanceVisitas({ ruta, paradas }: { ruta: Resumen; parada
         </div>
       )}
 
-      {cat && desdeIso && hastaIso && !cargando && !err && (
+      {hayPeriodo && desdeIso && hastaIso && !cargando && !err && (
         <div style={{ display: 'grid', gap: 6, marginTop: 10 }}>
           {vigentes.map((u) => {
             const v = ultima.get(u.site_id);
@@ -429,7 +472,7 @@ export default function AvanceVisitas({ ruta, paradas }: { ruta: Resumen; parada
                   ) : (
                     <div style={{ fontSize: 12, marginTop: 3 }}>
                       <span className="pill" style={{ background: fondoTono('gris'), color: 'var(--muted)' /* --st-gris en oscuro da 3.2:1 (QA, 5-oct-2026) */ }}>
-                        Sin visita en esta catorcena
+                        {usaCatorcena ? 'Sin visita en esta catorcena' : `Sin visita ${enPeriodo}`}
                       </span>
                     </div>
                   )}
