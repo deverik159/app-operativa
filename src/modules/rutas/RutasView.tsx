@@ -173,6 +173,10 @@ function RutasView({
   const [intentoCtx, setIntentoCtx] = useState(0);
   /** Filtro del manager: correo del coordinador o TODOS_COORDINADORES. */
   const [filtroCoord, setFiltroCoord] = useState(TODOS_COORDINADORES);
+  /** Coordinador: «Mías» (false) o «Toda la unidad» (true). Las de los
+   *  otros coordinadores de la unidad se ven, pero no se tocan (Erik,
+   *  3-dic-2026: Luis Rojas, director, ve las de Irving Sánchez). */
+  const [verUnidad, setVerUnidad] = useState(false);
   useEffect(() => {
     let vivo = true;
     setErrCtx('');
@@ -205,10 +209,24 @@ function RutasView({
   const veTodas = esManager || !!(soloLectura && ctxListo && ctx!.datos.ve_todo);
   /** De quién son las rutas en pantalla: el coordinador, las suyas; el
    *  manager, las del filtro ('' = de todos). null = aún no se sabe. */
-  const duenoVista: string | null = !ctxListo ? null : veTodas ? filtroCoord : ctx!.datos.yo;
+  const duenoVista: string | null = !ctxListo
+    ? null
+    : veTodas
+    ? filtroCoord
+    : verUnidad && puedeGestionar
+    ? TODOS_COORDINADORES
+    : ctx!.datos.yo;
   /** Con qué dueño se crea o importa: null si el manager está en "Todos"
    *  (tiene que elegir a alguien antes; Erik, 22-oct-2026). */
   const duenoAccion: string | null = duenoVista || null;
+  /** Se puede armar, editar, borrar o asignar: el manager, cualquiera; el
+   *  coordinador, solo las suyas (la base lo exige igual). */
+  const puedeTocar = (r: { coordinador_email?: string | null }): boolean =>
+    puedeGestionar &&
+    ctxListo &&
+    (esManager || (r.coordinador_email || '').toLowerCase() === (ctx!.datos.yo || '').toLowerCase());
+  /** Coordinador viendo toda su unidad: chips «Mías · Toda la unidad». */
+  const ofreceUnidad = ctxListo && puedeGestionar && !veTodas;
   const nombreDe = (email: string | null | undefined): string =>
     (ctxListo && ctx!.datos.coordinadores.find((c) => c.email === email)?.nombre) || '';
 
@@ -1167,14 +1185,16 @@ function RutasView({
           </div>
 
           {pestanaDetalle === 'avance' && puedeGestionar && <AvanceVisitas ruta={detalle} paradas={ubicsDetalle} />}
-          {pestanaDetalle === 'monitoristas' && puedeGestionar && <AsignarMonitoristas ruta={detalle} />}
+          {pestanaDetalle === 'monitoristas' && puedeGestionar && (
+            <AsignarMonitoristas key={'mon-' + detalle.id} ruta={detalle} soloVer={!puedeTocar(detalle)} />
+          )}
           {pestanaDetalle === 'tecnicos' && puedeGestionar && detalle.unidad_negocio.startsWith('Biobox') && (
-            <AsignarMonitoristas key={'tec-' + detalle.id} ruta={detalle} modo="tecnico" />
+            <AsignarMonitoristas key={'tec-' + detalle.id} ruta={detalle} modo="tecnico" soloVer={!puedeTocar(detalle)} />
           )}
 
           {pestanaDetalle === 'paradas' && (
             <>
-              {puedeGestionar && !segPauta && (
+              {puedeTocar(detalle) && !segPauta && (
                 <div style={{ marginBottom: 10 }}>
                   <button type="button" className="btn sm" onClick={() => abrirArmado(detalle)}>
                     <Ic i={Puzzle} />Armar / editar paradas
@@ -1475,6 +1495,33 @@ function RutasView({
                 ))}
               </div>
             )}
+            {ofreceUnidad && (
+              <div className="rt-chips rt-segmento" role="group" aria-label="De quién">
+                {[
+                  { v: false, t: 'Mías', ayuda: 'Solo tus rutas' },
+                  { v: true, t: 'Toda la unidad', ayuda: `Las de todos los coordinadores de ${unidad} (las de otros, solo para ver)` },
+                ].map((o) => (
+                  <button
+                    key={o.t}
+                    type="button"
+                    className={'rt-chip' + (o.v === verUnidad ? ' on' : '')}
+                    aria-pressed={o.v === verUnidad}
+                    title={o.ayuda}
+                    onClick={() => {
+                      if (o.v === verUnidad) return;
+                      setRutaFoco(null);
+                      subirYLuego(() => setVerUnidad(o.v));
+                    }}
+                  >
+                    {o.v === verUnidad ? '✓ ' : ''}
+                    {o.t}
+                  </button>
+                ))}
+              </div>
+            )}
+            {ofreceUnidad && verUnidad && (
+              <span className="tag">Para crear o importar, vuelve a «Mías»</span>
+            )}
             {puedeGestionar && duenoAccion && (
               <button className="btn sm" onClick={nuevaRuta}>
                 + Nueva ruta
@@ -1607,6 +1654,9 @@ function RutasView({
           {resumen.length === 0 && !recargando && !err && (
             <div className="empty">
               Aún no hay rutas de {segmentoTxt}.{' '}
+              {ofreceUnidad && !verUnidad
+                ? 'Para ver las de los otros coordinadores, toca «Toda la unidad». '
+                : ''}
               {puedeGestionar
                 ? dePauta
                   ? 'Créalas desde Pauta y Monitoreo → Sincronizar rutas, o impórtalas con el Excel de rutas.'
@@ -1691,7 +1741,7 @@ function RutasView({
                                   repetidos entre ellos): el medio va primero. */}
                               {verAmbos ? `${r.tipo_medio} · ` : ''}
                               {/* Manager viendo a todos: de quién es cada una. */}
-                              {veTodas && !filtroCoord ? `${nombreCorto(r.coordinador_nombre)} · ` : ''}
+                              {duenoVista === TODOS_COORDINADORES ? `${nombreCorto(r.coordinador_nombre)} · ` : ''}
                               {r.total_ubicaciones} ubicaciones
                               {Number(r.inhabilitadas) > 0
                                 ? ` · ${r.inhabilitadas} inhabilitadas`
@@ -1718,7 +1768,7 @@ function RutasView({
                               lo nuevo, y si ganaban este botón crecían todas a
                               la vez (miles de px de alto de golpe, justo
                               antes de encogerse; 5-oct-2026). */}
-                          {puedeGestionar && !esSegmentoDePauta(r.unidad_negocio, r.tipo_medio) && (
+                          {puedeTocar(r) && !esSegmentoDePauta(r.unidad_negocio, r.tipo_medio) && (
                             <button
                               className="btn ghost sm"
                               onClick={(e) => {
@@ -1741,7 +1791,7 @@ function RutasView({
                           >
                             <Ic i={ClipboardList} className="solo" />
                           </button>
-                          {puedeGestionar && (
+                          {puedeTocar(r) && (
                             <button
                               className="btn ghost sm"
                               onClick={(e) => {

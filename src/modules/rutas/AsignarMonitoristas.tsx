@@ -77,7 +77,17 @@ const CFG = {
   },
 } as const;
 
-export default function AsignarMonitoristas({ ruta, modo = 'monitorista' }: { ruta: Resumen; modo?: ModoAsignar }) {
+export default function AsignarMonitoristas({
+  ruta,
+  modo = 'monitorista',
+  soloVer = false,
+}: {
+  ruta: Resumen;
+  modo?: ModoAsignar;
+  /** Ruta de OTRO coordinador de la unidad (Erik, 3-dic-2026): se ve quién
+   *  la tiene, sin asignar ni quitar. */
+  soloVer?: boolean;
+}) {
   vigilarRender('AsignarMonitoristas');
   const cfg = CFG[modo];
   const esTecnico = modo === 'tecnico';
@@ -168,7 +178,9 @@ export default function AsignarMonitoristas({ ruta, modo = 'monitorista' }: { ru
             : 'No se pudieron leer los asignados: ' + (a.error?.message || '')
         );
       }
-      if (p.error || p.status === 0) {
+      // Solo para ver: la lista de asignables únicamente da los nombres; si
+      // la base no se la da a quien no es el dueño, quedan los correos.
+      if (!soloVer && (p.error || p.status === 0)) {
         // Antes la lista vacía decía solo "no hay monitoristas"; ahora se
         // distingue de un error de lectura (rutas, 5-oct-2026).
         const msg = pareceSinRed(p.error, p.status)
@@ -197,7 +209,7 @@ export default function AsignarMonitoristas({ ruta, modo = 'monitorista' }: { ru
     return () => {
       activo = false;
     };
-  }, [ruta.id, ruta.nombre, ruta.unidad_negocio, ruta.tipo_medio, ruta.coordinador_email, esBiobox, esTecnico, cfg, recarga]);
+  }, [ruta.id, ruta.nombre, ruta.unidad_negocio, ruta.tipo_medio, ruta.coordinador_email, esBiobox, esTecnico, cfg, recarga, soloVer]);
 
   const deEsta = asig.filter((a) => a.ruta_id === ruta.id);
   const deGemela = gemela ? asig.filter((a) => a.ruta_id === gemela.id) : [];
@@ -347,6 +359,7 @@ export default function AsignarMonitoristas({ ruta, modo = 'monitorista' }: { ru
             {deEsta.map((a) => (
               <span key={a.id} className="pill" style={{ background: fondoTono('azul'), color: colorTono('azul') }}>
                 {nombreDe(a.usuario_email)}
+                {!soloVer && (
                 <button
                   type="button"
                   className="btn-icono"
@@ -357,11 +370,18 @@ export default function AsignarMonitoristas({ ruta, modo = 'monitorista' }: { ru
                 >
                   ✕
                 </button>
+                )}
               </span>
             ))}
           </div>
 
-          {gemela && (
+          {soloVer && (
+            <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 6 }}>
+              Esta ruta es de otro coordinador: solo puedes ver a quién está asignada.
+            </div>
+          )}
+
+          {!soloVer && gemela && (
             <label className="rt-check">
               <input type="checkbox" checked={conGemela} onChange={(e) => setConGemela(e.target.checked)} />
               Asignar también la Ruta {gemela.numero} de {gemela.tipo_medio} (mismo nombre: es la otra mitad de las
@@ -370,6 +390,7 @@ export default function AsignarMonitoristas({ ruta, modo = 'monitorista' }: { ru
             </label>
           )}
 
+          {!soloVer && (<>
           <input
             type="search"
             value={q}
@@ -416,6 +437,7 @@ export default function AsignarMonitoristas({ ruta, modo = 'monitorista' }: { ru
               ? 'Al asignar, al técnico le llega una notificación, sus máquinas le salen primero en «Máquinas Biobox» y le llegan los avisos de incidencias de Digital o TI en ellas. No se le da rol de monitorista.'
               : `Al asignar, al monitorista le llega una notificación y la ruta aparece en su sección «${dondeLaVe}».`}
           </div>
+          </>)}
         </>
       )}
       {aviso && <div className="ok-msg" style={{ marginTop: 8, marginBottom: 0 }}>{aviso}</div>}
