@@ -2519,3 +2519,51 @@ Todo es solo frontend, sin migraciones (siguen congeladas, §12.28).
   anteriores, de 00:00 a 24:00 en la hora del teléfono
   (`lib/indicadoresTecnicos.ts` `periodosDe('dia')` y `CUANTOS_PERIODOS`;
   prueba `indicadoresTecnicos`).
+
+### 12.30. Filtros por persona, catálogo, permisos de tabla y Módulo LED (13-nov → 3-dic-2026)
+
+Commits `ef33f25`, `ddbf526`, `b4bd106` y `15d39fd` (desde la Mac).
+
+- **Filtros «Mías» y «Persona» en la pestaña Incidencias** (13-nov-2026,
+  `IncidenciasView.tsx`; solo en el modo `todas`):
+  - «Mías»: Las que reporté (`captured_by`), validé (`validator_email`),
+    reparé (`repaired_by_email`) o Donde escribí en el chat. Esta última pide
+    a `mensajes` los `record_id` del usuario una sola vez, al elegirla, con el
+    correo escapado para `ilike`; sin señal lo avisa y reintenta al volver a
+    elegirla.
+  - «Persona»: quien reportó, validó, reparó o apoyó
+    (`apoyo_reparacion_email`) en lo cargado, mostrado como en la tarjeta
+    (antes de la @).
+  - Entran al contador, a la clave del pintado por tandas y se limpian al
+    abrir una incidencia desde un aviso.
+- **Catálogo: «Archivo con información incorrecta» para Ecovallas Digital**
+  (27-nov-2026, migración
+  `20261127154955_catalogo_archivo_info_incorrecta_ecovallas_digital`): fila
+  701, copia de la 270 (Monitoreo) con `tipo_mueble = 'Ecovallas Digital'`.
+  `catalogo_incidencias.id` no tiene secuencia: se usa `max(id) + 1`.
+- **Permisos de tabla además de la RLS** (27-nov-2026, migración
+  `20261127165031_permisos_sin_truncate_trigger_references`):
+  - anon y authenticated perdieron TRUNCATE, TRIGGER, REFERENCES y MAINTAIN
+    en las tablas y vistas de `public` (46 tablas tenían TRUNCATE para
+    authenticated). La RLS no frena un TRUNCATE; la API no lo ofrecía, así que
+    fue un candado de más.
+  - La regla por omisión de postgres en `public` deja a authenticated solo con
+    `arwd` en tablas nuevas. Las reglas de supabase_admin no se pueden tocar,
+    pero las tablas de la app las crea postgres.
+  - Las funciones que hacen TRUNCATE, LOCK o DDL (`reemplazar_inventario`,
+    `comp_aplicar_planes`, `sincronizar_biobox_app_reportes`) son SECURITY
+    DEFINER y no se afectan.
+- **Historial de equipos de Digital y Módulo LED** (3-dic-2026, migración
+  `20261204005724_arbol_digital_modulo_led_sin_historial`):
+  - Cómo funciona (desde el 15-oct-2026): si la solución elegida en Reparar
+    trae `arbol_digital.equipo`, `RepararModal` pide el equipo que sale, el
+    que entra y la serie, y lo guarda en `incidencias.cambio_equipo` (jsonb)
+    con la reparación. La entrada «Equipos» (`EquiposView`, `lib/equipos.ts`)
+    arma la historia con lo capturado, no con el árbol. La base no exige el
+    historial: `inc_blindaje_reparacion` solo protege la columna.
+  - Se quitó la marca `equipo = 'Módulo LED'` de las 13 soluciones «Cambio de
+    Módulo LED»: los técnicos dicen que no aplica. Siguen con historial
+    Tarjeta receptora, NUC, Equipo de red, UPS y POE. Los 2 registros ya
+    capturados (EVD00048 y BBMM00145) se quedan.
+  - Prender o apagar el historial de una solución es una migración de datos
+    sobre `arbol_digital.equipo`, sin cambio en la app.
