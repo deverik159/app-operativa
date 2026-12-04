@@ -19,6 +19,7 @@ import type { MaquinaBiobox } from '../../lib/maquinasBiobox';
 import {
   DIAS_VISITA_AMBAR,
   diasDesde,
+  diasParaOrden,
   estaLejos,
   semaforoVisita,
   textoDiasVisita,
@@ -169,7 +170,8 @@ function BioboxView({ email, misDep, unidadesNuc = [], recargarSignal = 0, soloL
     return () => { window.clearInterval(id); document.removeEventListener('visibilitychange', tic); };
   }, [cargarNuc, recargarSignal]);
 
-  const cargar = useCallback(async () => {
+  /** reordenar=false: refresca datos sin mover las tarjetas (tras guardar una revisión). */
+  const cargar = useCallback(async (reordenar = true) => {
     const turno = ++solicitud.current;
     setCargando(true);
     setErr('');
@@ -231,6 +233,7 @@ function BioboxView({ email, misDep, unidadesNuc = [], recargarSignal = 0, soloL
       setVisitas(ultimas);
       setCopiaDe(null);
       setActualizado(new Date());
+      if (reordenar) setFotoOrden((n) => n + 1);
       if (!visitasCompletas) setErr('No se pudieron leer las visitas rápidas: los días sin visita solo cuentan las revisiones.');
       // Copia para abrir el módulo sin señal: solo lo que llegó completo y
       // con sesión REAL (una consulta anónima trae [] sin error).
@@ -246,6 +249,7 @@ function BioboxView({ email, misDep, unidadesNuc = [], recargarSignal = 0, soloL
         setVisitas(copia.visitas);
         setCopiaDe(copia.guardado);
         setActualizado(null);
+        if (reordenar) setFotoOrden((n) => n + 1);
       } else setErr(error instanceof Error ? error.message : 'No se pudieron actualizar las máquinas.');
     } finally {
       if (turno === solicitud.current) setCargando(false);
@@ -303,6 +307,29 @@ function BioboxView({ email, misDep, unidadesNuc = [], recargarSignal = 0, soloL
 
   const diasVisita = useCallback((u: MaquinaBiobox) => contacto.get(u.site_id)?.dias ?? null, [contacto]);
 
+  // Orden fijo mientras el técnico trabaja (4-dic-2026): «más urgente
+  // primero» usa la foto de días tomada al cargar, no los días vivos, para
+  // que una visita o revisión recién hecha no mueva las tarjetas bajo el dedo
+  // (ver diasParaOrden). La foto se toma cuando cargar(true) termina: al
+  // abrir, con «Actualizar», al cambiar de unidad o con el ↻ de arriba; NO
+  // tras guardar una revisión. La tarjeta sí enseña al momento «Visitada hoy».
+  const [diasCongelados, setDiasCongelados] = useState<Map<string, number | null> | null>(null);
+  const [fotoOrden, setFotoOrden] = useState(0);
+  const diasVisitaRef = useRef(diasVisita);
+  const ubicsRef = useRef(ubics);
+  useEffect(() => {
+    diasVisitaRef.current = diasVisita;
+    ubicsRef.current = ubics;
+  });
+  useEffect(() => {
+    if (!fotoOrden) return;
+    setDiasCongelados(new Map(ubicsRef.current.map((u) => [u.site_id, diasVisitaRef.current(u)])));
+  }, [fotoOrden]);
+  const diasOrden = useCallback(
+    (u: MaquinaBiobox) => diasParaOrden(diasCongelados, u.site_id, () => diasVisita(u)),
+    [diasCongelados, diasVisita]
+  );
+
   useEffect(() => {
     void cargar();
     // Descarta respuestas de una unidad anterior o de una recarga superada.
@@ -344,13 +371,14 @@ function BioboxView({ email, misDep, unidadesNuc = [], recargarSignal = 0, soloL
       .filter((u) => !filtroNuc || !nuc || estadoNuc(nuc.get(u.site_id)) === filtroNuc)
       .filter((u) => !q || sinAcentos([u.site_legacy_id, u.direccion, u.site_id, ...anteriores(u)].join(' ')).includes(q)));
     // "Más urgente": la que lleva más días sin que nadie pase (visita rápida
-    // o revisión); nunca visitada va primero.
+    // o revisión); nunca visitada va primero. Con los días de la última
+    // carga (diasOrden), para que la lista no se mueva al visitar.
     return filas.sort((a, b) => orden === 'abandono'
-      ? (diasVisita(b) ?? Number.MAX_SAFE_INTEGER) - (diasVisita(a) ?? Number.MAX_SAFE_INTEGER)
+      ? (diasOrden(b) ?? Number.MAX_SAFE_INTEGER) - (diasOrden(a) ?? Number.MAX_SAFE_INTEGER)
       : orden === 'secuencia'
       ? (a.secuencia ?? 9999) - (b.secuencia ?? 9999) || a.site_id.localeCompare(b.site_id)
       : (a.site_legacy_id || a.site_id).localeCompare(b.site_legacy_id || b.site_id, undefined, { numeric: true }));
-  }, [ubics, rutaFoco, medio, buscaDiferida, orden, soloPendientes, diasVisita, filtroNuc, nuc, soloMias, misRutas, tengoMaquinas, anteriores]);
+  }, [ubics, rutaFoco, medio, buscaDiferida, orden, soloPendientes, diasOrden, filtroNuc, nuc, soloMias, misRutas, tengoMaquinas, anteriores]);
 
   // Se pintan por tandas (12-nov-2026): las ~190 tarjetas juntas tardaban en
   // el teléfono al abrir y al cambiar cualquier filtro. Los indicadores, los
@@ -593,7 +621,7 @@ function BioboxView({ email, misDep, unidadesNuc = [], recargarSignal = 0, soloL
         email={email}
         misDep={misDep}
         onClose={() => setRevisando(null)}
-        onGuardada={() => { void cargar(); }}
+        onGuardada={() => { void cargar(false); }}
       />}
       {visitando && <VisitaMaquinaModal
         email={email}

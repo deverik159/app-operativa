@@ -63,6 +63,25 @@ export function diasDesde(iso: string | null | undefined, ahora: Date = new Date
   return Math.max(0, d);
 }
 
+/**
+ * Días con que se ORDENA «más urgente primero» (4-dic-2026).
+ *
+ * La lista se ordena con la foto de días tomada al cargar (`congelados`), no
+ * con los días vivos. Antes, al mandar una visita rápida, la máquina pasaba a
+ * «visitada hoy» y se iba al final; la tarjeta de abajo subía a su lugar y el
+ * «Revisar» que el técnico tocaba enseguida abría OTRA máquina (Javier Pérez:
+ * revisiones en MEC_0230 y MEC_0062 sin haber estado ahí). Una máquina que no
+ * venía en la foto usa los días vivos. La foto se renueva con «Actualizar».
+ */
+export function diasParaOrden(
+  congelados: ReadonlyMap<string, number | null> | null,
+  siteId: string,
+  vivos: () => number | null
+): number | null {
+  if (congelados && congelados.has(siteId)) return congelados.get(siteId) ?? null;
+  return vivos();
+}
+
 export function semaforoVisita(dias: number | null): Semaforo {
   if (dias == null || dias > DIAS_VISITA_AMBAR) return 'rojo';
   return dias > DIAS_VISITA_VERDE ? 'ambar' : 'verde';

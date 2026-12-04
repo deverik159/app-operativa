@@ -13,6 +13,7 @@ const { outputFiles } = await build({
 });
 const {
   ultimoContacto, diasDesde, semaforoVisita, textoDiasVisita, distanciaAMaquina, estaLejos, LEJOS_M,
+  diasParaOrden,
 } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].text).toString('base64'));
 
 test('Cuenta lo más reciente entre la visita rápida y la revisión completa', () => {
@@ -67,4 +68,16 @@ test('Lejos descuenta el margen del GPS hasta 100 m', () => {
   assert.equal(estaLejos(LEJOS_M + 50, 60), false);
   assert.equal(estaLejos(LEJOS_M + 150, 2000), true);
   assert.equal(estaLejos(LEJOS_M + 50, null), true);
+});
+
+test('El orden usa los días de la última carga: visitar no mueve la tarjeta (4-dic-2026)', () => {
+  const foto = new Map([['MX_A', 9], ['MX_B', null]]);
+  // Recién visitada: los días vivos ya dicen 0, pero se ordena con los 9 de la carga.
+  assert.equal(diasParaOrden(foto, 'MX_A', () => 0), 9);
+  // «Nunca visitada» de la carga se queda como nunca (va primero), aunque ya tenga visita.
+  assert.equal(diasParaOrden(foto, 'MX_B', () => 0), null);
+  // Una máquina que no venía en la carga usa los días vivos.
+  assert.equal(diasParaOrden(foto, 'MX_C', () => 4), 4);
+  // Antes de la primera carga no hay foto: días vivos.
+  assert.equal(diasParaOrden(null, 'MX_A', () => 2), 2);
 });
