@@ -115,6 +115,12 @@ export type AvanceRuta = {
   revisiones: number;
   /** Máquinas de sus rutas cuya última visita (de quien sea) fue hace más de `dias` días, o nunca. */
   sinVisita: string[];
+  /** Técnico libre (Erik, 3-dic-2026): tiene ruta asignada, pero sin
+   *  máquinas (p. ej. «Ruta Abierta»), y visita cualquiera. Su avance no es
+   *  «N de M»: cuentan sus visitas en cualquier máquina. */
+  libre: boolean;
+  /** Máquinas distintas que ÉL visitó en el periodo (en cualquier ruta o sin ruta). */
+  maquinasVisitadas: string[];
 };
 
 /**
@@ -147,6 +153,8 @@ export function avancePorTecnico(
         const t = Date.parse(ultimaVisita.get(s) || '');
         return Number.isNaN(t) || t < limite;
       }),
+      libre: rutas.length > 0 && sitios.length === 0,
+      maquinasVisitadas: [...new Set(mias.map((v) => v.site_id))],
     });
   }
   return out;

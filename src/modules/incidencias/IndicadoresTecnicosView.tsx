@@ -145,6 +145,7 @@ function Medidores({ data, onAbrir, resaltar }: {
 /** Las máquinas de la ruta de un técnico: visitadas en el periodo o no, y su última visita. */
 function DetalleRuta({ titulo, avance, nombreMaq, ultima, visitaPeriodo, quien, enPeriodo, onClose }: {
   titulo: string; enPeriodo: string; avance: AvanceRuta; nombreMaq: (s: string) => string; ultima: ReadonlyMap<string, string>;
+  /** Técnico libre: SU última visita a cada máquina; con ruta: la de quien sea. */
   visitaPeriodo: ReadonlyMap<string, VisitaPeriodo>; quien: (e: string) => string; onClose: () => void;
 }) {
   useEffect(() => {
@@ -176,8 +177,18 @@ function DetalleRuta({ titulo, avance, nombreMaq, ultima, visitaPeriodo, quien, 
       <div className="modal" style={{ maxWidth: 640 }} role="dialog" aria-label={titulo}>
         <CerrarModal onClick={onClose} />
         <h2 style={{ margin: '0 0 3px' }}>{titulo}</h2>
-        <p className="phint">{avance.visitados.length} de {avance.sitios.length} máquinas de su ruta visitadas {enPeriodo}</p>
+        {avance.libre ? (
+          <p className="phint">Técnico libre (su ruta no tiene máquinas): {avance.maquinasVisitadas.length} máquina{avance.maquinasVisitadas.length === 1 ? '' : 's'} visitada{avance.maquinasVisitadas.length === 1 ? '' : 's'} {enPeriodo}</p>
+        ) : (
+          <p className="phint">{avance.visitados.length} de {avance.sitios.length} máquinas de su ruta visitadas {enPeriodo}</p>
+        )}
         <div className="lista-scroll" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {avance.libre && avance.maquinasVisitadas.length === 0 && (
+            <div style={{ fontSize: 13, color: 'var(--muted)' }}>No visitó máquinas {enPeriodo}.</div>
+          )}
+          {avance.libre && [...avance.maquinasVisitadas]
+            .sort((a, b) => (visitaPeriodo.get(b)?.visitado_en || '').localeCompare(visitaPeriodo.get(a)?.visitado_en || ''))
+            .map((s) => fila(s, true))}
           {sinVisitar.length > 0 && <div className="l" style={{ margin: '4px 0' }}>Sin visita {enPeriodo} ({sinVisitar.length})</div>}
           {sinVisitar.sort((a, b) => (diasDesde(b) ?? 9999) - (diasDesde(a) ?? 9999)).map((s) => fila(s, false))}
           {avance.visitados.length > 0 && <div className="l" style={{ margin: '10px 0 4px' }}>Visitadas ({avance.visitados.length})</div>}
@@ -308,6 +319,34 @@ export default function IndicadoresTecnicosView({ roles, email, recargarSignal }
           for (const u of (uv.data || []) as { site_id: string; visitado_en: string }[]) ultima.set(u.site_id, u.visitado_en);
           for (const m of (inv.data || []) as { site_id: string; site_legacy_id: string | null }[]) if (m.site_legacy_id) maquinas.set(m.site_id, m.site_legacy_id);
         }
+        // Las visitas de cada técnico en máquinas que no están en una ruta con
+        // técnico (el técnico libre, Erik 3-dic-2026: Ismael visita
+        // cualquiera). Se piden por correo y se suman sin repetir.
+        const yaEsta = new Set(visitas.map((v) => `${v.tipo}|${v.site_id}|${minus(v.usuario_email)}|${v.visitado_en}`));
+        const sitiosRuta = new Set(sitios);
+        const fuera = new Set<string>();
+        const sumar = (v: VisitaPeriodo) => {
+          const k = `${v.tipo}|${v.site_id}|${minus(v.usuario_email)}|${v.visitado_en}`;
+          if (yaEsta.has(k)) return;
+          yaEsta.add(k);
+          visitas.push(v);
+          if (!sitiosRuta.has(v.site_id)) fuera.add(v.site_id);
+        };
+        for (const t of trozos([...rutasDe.keys()], 100)) {
+          const [mv, rv] = await Promise.all([
+            sb.from('maquina_visitas').select('site_id,usuario_email,visitado_en').in('usuario_email', t).gte('visitado_en', desdeIso).lt('visitado_en', hastaIso).range(0, 4999),
+            sb.from('revisiones').select('site_id,revisado_por,revisado_en').in('revisado_por', t).gte('revisado_en', desdeIso).lt('revisado_en', hastaIso).range(0, 4999),
+          ]);
+          for (const r of [mv, rv]) if (r.error) throw r.error;
+          for (const v of (mv.data || []) as { site_id: string; usuario_email: string; visitado_en: string }[]) sumar({ ...v, tipo: 'rapida' });
+          for (const v of (rv.data || []) as { site_id: string; revisado_por: string; revisado_en: string }[])
+            sumar({ site_id: v.site_id, usuario_email: v.revisado_por || '', visitado_en: v.revisado_en, tipo: 'revision' });
+        }
+        for (const t of trozos([...fuera], 150)) {
+          const inv = await sb.from('inventario').select('site_id,site_legacy_id').in('site_id', t);
+          if (inv.error) throw inv.error;
+          for (const m of (inv.data || []) as { site_id: string; site_legacy_id: string | null }[]) if (m.site_legacy_id) maquinas.set(m.site_id, m.site_legacy_id);
+        }
         // La última visita también puede ser de este periodo (monitoreo incluido).
         for (const v of visitas) if (!ultima.get(v.site_id) || v.visitado_en > ultima.get(v.site_id)!) ultima.set(v.site_id, v.visitado_en);
         if (vivo) setRuta({ rutasDe, paradas, visitas, ultima, maquinas });
@@ -335,6 +374,16 @@ export default function IndicadoresTecnicosView({ roles, email, recargarSignal }
     for (const v of ruta?.visitas || []) { const a = m.get(v.site_id); if (!a || v.visitado_en > a.visitado_en) m.set(v.site_id, v); }
     return m;
   }, [ruta]);
+  /** La última visita de UN técnico a cada máquina, en el periodo (técnico libre). */
+  const visitasDe = (email: string) => {
+    const m = new Map<string, VisitaPeriodo>();
+    for (const v of ruta?.visitas || []) {
+      if (minus(v.usuario_email) !== minus(email)) continue;
+      const a = m.get(v.site_id);
+      if (!a || v.visitado_en > a.visitado_en) m.set(v.site_id, v);
+    }
+    return m;
+  };
   const nombreMaq = (s: string) => nombreCortoMaquina(s, ruta?.maquinas.get(s));
   const deOpBiobox = (t: { areas: string[] }) => t.areas.some((a) => minus(a) === OP_BIOBOX);
 
@@ -380,8 +429,11 @@ export default function IndicadoresTecnicosView({ roles, email, recargarSignal }
           items={detalleInc.items} corteInicial="incidencia" onClose={() => setDetalleInc(null)} />
       )}
       {detalleRuta && avance.get(detalleRuta) && ruta && (
-        <DetalleRuta titulo={`Ruta de ${quien(detalleRuta)}`} avance={avance.get(detalleRuta)!} nombreMaq={nombreMaq}
-          ultima={ruta.ultima} visitaPeriodo={visitaPeriodo} quien={quien} enPeriodo={enPeriodo} onClose={() => setDetalleRuta(null)} />
+        <DetalleRuta
+          titulo={avance.get(detalleRuta)!.libre ? `Máquinas que visitó ${quien(detalleRuta)}` : `Ruta de ${quien(detalleRuta)}`}
+          avance={avance.get(detalleRuta)!} nombreMaq={nombreMaq} ultima={ruta.ultima}
+          visitaPeriodo={avance.get(detalleRuta)!.libre ? visitasDe(detalleRuta) : visitaPeriodo}
+          quien={quien} enPeriodo={enPeriodo} onClose={() => setDetalleRuta(null)} />
       )}
     </>
   );
@@ -426,7 +478,8 @@ export default function IndicadoresTecnicosView({ roles, email, recargarSignal }
           </Tarjeta>
         )}
 
-        <Tarjeta titulo={resaltar ? 'Tu área, por técnico' : 'Por técnico'}>
+        <Tarjeta titulo={resaltar ? 'Tu área, por técnico' : 'Por técnico'}
+          nota={filas.some((f) => f.op && f.a?.libre) ? '«Libre»: técnico cuya ruta no tiene máquinas; el número son las máquinas distintas que visitó.' : undefined}>
           <div style={{ overflowX: 'auto' }}>
             {/* La app parte palabras en cualquier letra (overflow-wrap: anywhere);
                 aquí los títulos solo se cortan en los espacios y, si no caben,
@@ -469,7 +522,11 @@ export default function IndicadoresTecnicosView({ roles, email, recargarSignal }
                       <td style={{ padding: '6px 8px', textAlign: 'right' }}>{f.op ? f.a?.rapidas ?? 0 : '—'}</td>
                       <td style={{ padding: '6px 8px', textAlign: 'right' }}>{f.op ? f.a?.revisiones ?? 0 : '—'}</td>
                       <td style={{ padding: '6px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        {f.op && f.a?.sitios.length
+                        {f.op && f.a?.libre
+                          ? puede(f.t.email)
+                            ? <button type="button" className="btn ghost sm" onClick={() => setDetalleRuta(f.t.email)} title="Su ruta no tiene máquinas: cuentan las que visitó">Libre · {f.a.maquinasVisitadas.length}</button>
+                            : `Libre · ${f.a.maquinasVisitadas.length}`
+                          : f.op && f.a?.sitios.length
                           ? puede(f.t.email)
                             ? <button type="button" className="btn ghost sm" onClick={() => setDetalleRuta(f.t.email)}>{f.a.visitados.length} de {f.a.sitios.length}</button>
                             : `${f.a.visitados.length} de ${f.a.sitios.length}`
@@ -509,7 +566,13 @@ export default function IndicadoresTecnicosView({ roles, email, recargarSignal }
           <Numero n={mio?.apoyos.length ?? 0} l="Apoyaste" onAbrir={mio?.apoyos.length ? () => setDetalleInc({ titulo: 'Reparaciones en que apoyaste', items: mio.apoyos as Incidencia[] }) : undefined} />
         </div>
         {soyOp && (
-          miRuta && miRuta.sitios.length ? (
+          miRuta?.libre ? (
+            <div className="cards">
+              <Numero n={miRuta.maquinasVisitadas.length} l="Máquinas que visitaste (técnico libre)" color="var(--serie2)" onAbrir={() => setDetalleRuta(yo)} />
+              <Numero n={miRuta.rapidas} l="Visitas rápidas" />
+              <Numero n={miRuta.revisiones} l="Revisiones" />
+            </div>
+          ) : miRuta && miRuta.sitios.length ? (
             <div className="cards">
               <Numero n={`${pct(miRuta.visitados.length, miRuta.sitios.length)} %`} l={`Avance de tu ruta (${miRuta.visitados.length} de ${miRuta.sitios.length})`}
                 color="var(--serie2)" onAbrir={() => setDetalleRuta(yo)} />

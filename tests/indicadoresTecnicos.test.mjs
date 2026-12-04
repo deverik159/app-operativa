@@ -61,9 +61,24 @@ test('Técnicos: avance de su ruta, sus visitas y máquinas sin visita en 14 dí
   ];
   const ultima = new Map([['A', '2026-11-11T10:00:00Z'], ['B', '2026-10-01T10:00:00Z'], ['C', '2026-11-12T10:00:00Z']]);
   const m = avancePorTecnico(rutasDe, paradas, visitas, ultima, ahora);
-  assert.deepEqual(m.get('ana@x'), { sitios: ['A', 'B'], visitados: ['A'], rapidas: 2, revisiones: 1, sinVisita: ['B'] });
+  assert.deepEqual(m.get('ana@x'), { sitios: ['A', 'B'], visitados: ['A'], rapidas: 2, revisiones: 1, sinVisita: ['B'], libre: false, maquinasVisitadas: ['A', 'C'] });
   // La visita de Ana cuenta para el avance de la ruta de Beto (regla de Avance de visitas).
-  assert.deepEqual(m.get('beto@x'), { sitios: ['C'], visitados: ['C'], rapidas: 0, revisiones: 0, sinVisita: [] });
+  assert.deepEqual(m.get('beto@x'), { sitios: ['C'], visitados: ['C'], rapidas: 0, revisiones: 0, sinVisita: [], libre: false, maquinasVisitadas: [] });
+});
+
+test('Técnicos: libre = ruta asignada sin máquinas; cuentan sus visitas en cualquier máquina (3-dic-2026)', () => {
+  const rutasDe = new Map([['ismael@x', [58]], ['ana@x', [1]]]);
+  const paradas = [{ ruta_id: 1, site_id: 'A', estatus_archivo: null }];
+  const visitas = [
+    { site_id: 'A', usuario_email: 'Ismael@x', visitado_en: '2026-12-02T10:00:00Z', tipo: 'rapida' }, // máquina de la ruta de Ana
+    { site_id: 'Z', usuario_email: 'ismael@x', visitado_en: '2026-12-02T11:00:00Z', tipo: 'rapida' }, // máquina sin ruta
+    { site_id: 'Z', usuario_email: 'ismael@x', visitado_en: '2026-12-02T12:00:00Z', tipo: 'revision' },
+  ];
+  const m = avancePorTecnico(rutasDe, paradas, visitas, new Map(), Date.parse('2026-12-03T12:00:00Z'));
+  assert.deepEqual(m.get('ismael@x'), { sitios: [], visitados: [], rapidas: 2, revisiones: 1, sinVisita: [], libre: true, maquinasVisitadas: ['A', 'Z'] });
+  // Su visita sí cuenta para el avance de la ruta de Ana.
+  assert.deepEqual(m.get('ana@x').visitados, ['A']);
+  assert.equal(m.get('ana@x').libre, false);
 });
 
 test('Periodos: semanas de lunes a domingo y meses, el actual primero', () => {

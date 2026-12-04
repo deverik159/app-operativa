@@ -330,10 +330,14 @@ function BioboxView({ email, misDep, unidadesNuc = [], recargarSignal = 0, soloL
   // El filtro corre con la búsqueda diferida (12-nov-2026): al escribir, la
   // caja responde al instante y la lista se rehace cuando React tiene tiempo.
   const buscaDiferida = useDeferredValue(busca);
+  // Técnico libre (Erik, 3-dic-2026): su ruta no tiene máquinas (p. ej.
+  // «Ruta Abierta» de Ismael) y visita cualquiera. Sin máquinas en sus rutas,
+  // «Solo mis rutas» no aplica: ve todas.
+  const tengoMaquinas = useMemo(() => ubics.some((u) => misRutas.has(u.ruta_id)), [ubics, misRutas]);
   const visibles = useMemo(() => {
     const q = sinAcentos(buscaDiferida.trim());
     const filas = maquinasUnicas(ubics
-      .filter((u) => !soloMias || misRutas.has(u.ruta_id))
+      .filter((u) => !soloMias || !tengoMaquinas || misRutas.has(u.ruta_id))
       .filter((u) => rutaFoco == null || nombreRuta(u) === rutaFoco)
       .filter((u) => medio === 'todos' || u.medio === medio)
       .filter((u) => !soloPendientes || pendienteRevision(u))
@@ -346,7 +350,7 @@ function BioboxView({ email, misDep, unidadesNuc = [], recargarSignal = 0, soloL
       : orden === 'secuencia'
       ? (a.secuencia ?? 9999) - (b.secuencia ?? 9999) || a.site_id.localeCompare(b.site_id)
       : (a.site_legacy_id || a.site_id).localeCompare(b.site_legacy_id || b.site_id, undefined, { numeric: true }));
-  }, [ubics, rutaFoco, medio, buscaDiferida, orden, soloPendientes, diasVisita, filtroNuc, nuc, soloMias, misRutas, anteriores]);
+  }, [ubics, rutaFoco, medio, buscaDiferida, orden, soloPendientes, diasVisita, filtroNuc, nuc, soloMias, misRutas, tengoMaquinas, anteriores]);
 
   // Se pintan por tandas (12-nov-2026): las ~190 tarjetas juntas tardaban en
   // el teléfono al abrir y al cambiar cualquier filtro. Los indicadores, los
@@ -516,7 +520,7 @@ function BioboxView({ email, misDep, unidadesNuc = [], recargarSignal = 0, soloL
             <option value="secuencia">Ordenar: secuencia de la ruta</option>
             <option value="nombre">Ordenar: número de máquina</option>
           </select>
-          {misRutas.size > 0 && <label className="pildora-check">
+          {tengoMaquinas && <label className="pildora-check">
             <input type="checkbox" checked={soloMias} onChange={(e) => { setSoloMias(e.target.checked); setRutaFoco(null); }} />
             Solo mis rutas
           </label>}
