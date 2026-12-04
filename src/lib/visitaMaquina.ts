@@ -82,6 +82,18 @@ export function diasParaOrden(
   return vivos();
 }
 
+/**
+ * Recordatorio al técnico (Erik, 4-dic-2026): una máquina de sus rutas con
+ * 7 días o más sin visita rápida ni checklist, o nunca visitada. Lo mismo
+ * cuenta `recordatorio_maquinas_sin_visita()` en la base, que manda el push
+ * de lunes a viernes a las 8:00.
+ */
+export const DIAS_RECORDATORIO = 7;
+
+export function atrasadaParaRecordatorio(dias: number | null): boolean {
+  return dias == null || dias >= DIAS_RECORDATORIO;
+}
+
 export function semaforoVisita(dias: number | null): Semaforo {
   if (dias == null || dias > DIAS_VISITA_AMBAR) return 'rojo';
   return dias > DIAS_VISITA_VERDE ? 'ambar' : 'verde';

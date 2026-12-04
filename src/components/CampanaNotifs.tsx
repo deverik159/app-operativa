@@ -53,6 +53,8 @@ const EVENTOS_OPERACION = new Set([
   // Ruta asignada al técnico de Op. Bio Box (30-oct-2026). «Incidencia en tu
   // máquina» (maquina_incidencia) se queda en Incidencias.
   'ruta_tecnico',
+  // Recordatorio de máquinas con 7+ días sin visita (4-dic-2026).
+  'maquina_sin_visita',
 ]);
 
 function CampanaNotifs({

@@ -1172,7 +1172,9 @@ function Main({
   const esEventoNuc = (e?: string | null) => !!e && e.startsWith('nuc_');
 
   /** Eventos que llevan a Máquinas Biobox (técnico de Op. Bio Box, 30-oct-2026). */
-  const esEventoMaquina = (e?: string | null) => e === 'maquina_incidencia' || e === 'ruta_tecnico';
+  // maquina_sin_visita: recordatorio diario de 7+ días sin visita (4-dic-2026).
+  const esEventoMaquina = (e?: string | null) =>
+    e === 'maquina_incidencia' || e === 'ruta_tecnico' || e === 'maquina_sin_visita';
 
   /**
    * Pestañas con ruta del menú de ESTE usuario ('a|b|c'), al día en cada

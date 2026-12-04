@@ -49,8 +49,22 @@ export function maquinasUnicas(filas: MaquinaBiobox[]): MaquinaBiobox[] {
   return [...sitios.values()];
 }
 
+/**
+ * Un indicador de arriba. `nota` va en la tarjeta y `explica` al abrirla: los
+ * técnicos confundían visita rápida, checklist, anomalía e incidencia (Erik,
+ * 4-dic-2026).
+ */
+export type IndicadorMaquinas = {
+  id: string;
+  titulo: string;
+  nota: string;
+  explica: string;
+  color: string;
+  filas: MaquinaBiobox[];
+};
+
 /** Los números y el detalle comparten exactamente las mismas máquinas. */
-export function indicadoresMaquinas(filas: MaquinaBiobox[], estado: MapaResumen) {
+export function indicadoresMaquinas(filas: MaquinaBiobox[], estado: MapaResumen): IndicadorMaquinas[] {
   const base = maquinasUnicas(filas);
   // Colores como variables CSS para que el número se lea en los dos temas
   // (tema claro/oscuro, 24-sep-2026): #f59e0b y #f97316 sobre blanco no llegan
@@ -60,20 +74,35 @@ export function indicadoresMaquinas(filas: MaquinaBiobox[], estado: MapaResumen)
   const ambar = 'var(--st-ambar)';
   const naranja = 'var(--st-naranja, #f97316)';
   return [
-    { id: 'total', titulo: 'Máquinas', color: 'var(--txt)', filas: base },
+    { id: 'total', titulo: 'Máquinas', color: 'var(--txt)', filas: base,
+      nota: 'Asignadas a una ruta',
+      explica: 'Máquinas de esta unidad que están en alguna ruta. Las que no tienen ruta salen en «Sin asignar».' },
     { id: 'nunca', titulo: 'Nunca revisadas', color: 'var(--bad)',
-      filas: base.filter((u) => u.dias_sin_revision == null) },
-    { id: 'vencidas', titulo: '+' + DIAS_REVISION + ' días', color: ambar,
-      filas: base.filter((u) => u.dias_sin_revision != null && u.dias_sin_revision >= DIAS_REVISION) },
+      filas: base.filter((u) => u.dias_sin_revision == null),
+      nota: 'El checklist no se ha hecho',
+      explica: 'Nunca se ha guardado un checklist (botón «Revisar»). La visita rápida no cuenta aquí.' },
+    { id: 'vencidas', titulo: 'Checklist +' + DIAS_REVISION + ' días', color: ambar,
+      filas: base.filter((u) => u.dias_sin_revision != null && u.dias_sin_revision >= DIAS_REVISION),
+      nota: 'Sin revisar en un mes o más',
+      explica: 'El último checklist (botón «Revisar») tiene ' + DIAS_REVISION + ' días o más. La visita rápida no cuenta aquí.' },
     { id: 'anomalias', titulo: 'Con anomalías', color: naranja,
-      filas: base.filter((u) => (u.puntos_anomalia || 0) > 0) },
+      filas: base.filter((u) => (u.puntos_anomalia || 0) > 0),
+      nota: 'En su último checklist; no son incidencias',
+      explica: 'Puntos que el técnico marcó «⚠ Anomalía» en el último checklist. Una anomalía no es una incidencia: ' +
+        'solo se vuelve folio si el técnico la levanta al guardar. Las máquinas con folio abierto salen en «Con incidencias abiertas».' },
     { id: 'incidencias', titulo: 'Con incidencias abiertas', color: naranja,
-      filas: base.filter((u) => (estado[u.site_id]?.abiertas || 0) > 0) },
+      filas: base.filter((u) => (estado[u.site_id]?.abiertas || 0) > 0),
+      nota: 'Folios sin cerrar',
+      explica: 'La máquina tiene al menos un folio de Incidencias que sigue abierto. Puede o no tener anomalías en su checklist.' },
     // «No comercializable» y no «Fuera de línea», que es el estado del NUC
     // (Erik, 30-oct-2026).
     { id: 'fuera', titulo: 'No comercializable', color: 'var(--bad)',
-      filas: base.filter(fueraDeLinea) },
+      filas: base.filter(fueraDeLinea),
+      nota: 'Fuera de servicio en el inventario',
+      explica: 'En el inventario (QTM) la máquina está «Out of service».' },
     { id: 'coordenadas', titulo: 'Sin coordenadas', color: 'var(--muted)',
-      filas: base.filter((u) => !u.navegable) },
+      filas: base.filter((u) => !u.navegable),
+      nota: 'El inventario no trae ubicación',
+      explica: 'El inventario no trae latitud y longitud: no se puede llegar con el mapa ni medir la distancia de la visita rápida.' },
   ];
 }

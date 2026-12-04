@@ -13,7 +13,7 @@ const { outputFiles } = await build({
 });
 const {
   ultimoContacto, diasDesde, semaforoVisita, textoDiasVisita, distanciaAMaquina, estaLejos, LEJOS_M,
-  diasParaOrden,
+  diasParaOrden, atrasadaParaRecordatorio,
 } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].text).toString('base64'));
 
 test('Cuenta lo más reciente entre la visita rápida y la revisión completa', () => {
@@ -80,4 +80,12 @@ test('El orden usa los días de la última carga: visitar no mueve la tarjeta (4
   assert.equal(diasParaOrden(foto, 'MX_C', () => 4), 4);
   // Antes de la primera carga no hay foto: días vivos.
   assert.equal(diasParaOrden(null, 'MX_A', () => 2), 2);
+});
+
+test('Recordatorio: 7 días o más sin visita, o nunca visitada (4-dic-2026)', () => {
+  assert.equal(atrasadaParaRecordatorio(null), true);
+  assert.equal(atrasadaParaRecordatorio(7), true);
+  assert.equal(atrasadaParaRecordatorio(30), true);
+  assert.equal(atrasadaParaRecordatorio(6), false);
+  assert.equal(atrasadaParaRecordatorio(0), false);
 });

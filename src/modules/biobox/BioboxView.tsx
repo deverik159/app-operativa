@@ -15,9 +15,11 @@ import { tramosGoogleMaps } from '../../lib/navegacion';
 import { UNIDADES_BIOBOX } from '../../lib/constants';
 import { COLUMNAS_IDS_ANTERIORES, anterioresDe, armarIdsAnteriores, type IdAnterior, type IdsAnteriores } from '../../lib/idsAnteriores';
 import { fueraDeLinea, maquinasUnicas, indicadoresMaquinas, pendienteRevision } from '../../lib/maquinasBiobox';
-import type { MaquinaBiobox } from '../../lib/maquinasBiobox';
+import type { IndicadorMaquinas, MaquinaBiobox } from '../../lib/maquinasBiobox';
 import {
+  DIAS_RECORDATORIO,
   DIAS_VISITA_AMBAR,
+  atrasadaParaRecordatorio,
   diasDesde,
   diasParaOrden,
   estaLejos,
@@ -67,7 +69,19 @@ type UltimaVisita = {
   precision_m?: number | null;
 };
 
-const COLOR_SEMAFORO = { verde: 'var(--ok)', ambar: 'var(--st-ambar)', rojo: 'var(--bad)' } as const;
+/** Máquina del inventario que no está en ninguna ruta. */
+type SinRuta = {
+  site_id: string;
+  site_legacy_id: string | null;
+  direccion: string | null;
+  municipio: string | null;
+  latitud: number | null;
+  longitud: number | null;
+  face_status: string | null;
+  tipo_medio: string | null;
+};
+
+const COLOR_SEMAFORO ={ verde: 'var(--ok)', ambar: 'var(--st-ambar)', rojo: 'var(--bad)' } as const;
 
 /** Colores de la pastilla del NUC, los mismos del módulo Aviso NUC. */
 function pastillaNuc(e: EstadoNuc) {
@@ -122,6 +136,9 @@ function BioboxView({ email, misDep, unidadesNuc = [], recargarSignal = 0, soloL
   // 30-oct-2026): sus máquinas salen primero. Puede ver y visitar todas.
   const [misRutas, setMisRutas] = useState<Set<number>>(new Set());
   const [soloMias, setSoloMias] = useState(false);
+  // Máquinas del inventario sin ruta (píldora «Sin asignar», 4-dic-2026).
+  const [sinRuta, setSinRuta] = useState<SinRuta[] | null>(null);
+  const [verSinRuta, setVerSinRuta] = useState(false);
   const solicitud = useRef(0);
   const veNuc = unidadesNuc.includes(unidad);
   // IDs viejos de las máquinas (3-nov-2026): buscar por ellos y enseñarlos.
@@ -337,6 +354,13 @@ function BioboxView({ email, misDep, unidadesNuc = [], recargarSignal = 0, soloL
   }, [cargar, recargarSignal]);
 
   useEffect(() => {
+    if (!verSinRuta) return;
+    const cerrar = (e: KeyboardEvent) => { if (e.key === 'Escape') setVerSinRuta(false); };
+    document.addEventListener('keydown', cerrar);
+    return () => document.removeEventListener('keydown', cerrar);
+  }, [verSinRuta]);
+
+  useEffect(() => {
     if (!detalle) return;
     const cerrar = (e: KeyboardEvent) => { if (e.key === 'Escape') setDetalle(null); };
     document.addEventListener('keydown', cerrar);
@@ -392,6 +416,32 @@ function BioboxView({ email, misDep, unidadesNuc = [], recargarSignal = 0, soloL
   // Vuelve a la primera tanda al abrirlo (en el onClick del indicador).
   const [limiteDetalle, setLimiteDetalle] = useState(TANDA_MAQUINAS);
 
+  // Máquinas activas del inventario que no están en ninguna ruta (Erik,
+  // 4-dic-2026): no salen en la lista porque la vista parte de las rutas.
+  // Se leen después de cada carga; sin señal o con error, la píldora no sale.
+  useEffect(() => {
+    if (!ubics.length) { setSinRuta(null); return; }
+    let vivo = true;
+    const enRuta = new Set(ubics.map((u) => u.site_id));
+    void sb.from('inventario')
+      .select('site_id,site_legacy_id,direccion,municipio,latitud,longitud,face_status,tipo_medio')
+      .eq('unidad_negocio', unidad)
+      .limit(2000)
+      .abortSignal(tope(20000))
+      .then(({ data, error }) => {
+        if (!vivo) return;
+        if (error) { setSinRuta(null); return; }
+        const vistos = new Set<string>();
+        const fuera = ((data || []) as SinRuta[]).filter((m) => {
+          if (enRuta.has(m.site_id) || vistos.has(m.site_id) || fueraDeLinea(m)) return false;
+          vistos.add(m.site_id);
+          return true;
+        });
+        setSinRuta(fuera.sort((a, b) => (a.site_legacy_id || a.site_id).localeCompare(b.site_legacy_id || b.site_id, undefined, { numeric: true })));
+      }, () => { if (vivo) setSinRuta(null); });
+    return () => { vivo = false; };
+  }, [ubics, unidad]);
+
   /** Leyenda del NUC: cuántas máquinas de la unidad hay en cada estado. */
   const conteoNuc = useMemo(() => {
     if (!nuc) return null;
@@ -404,15 +454,39 @@ function BioboxView({ email, misDep, unidadesNuc = [], recargarSignal = 0, soloL
     const base = indicadoresMaquinas(visibles, estado);
     // Sin visita (29-oct-2026): ni visita rápida ni revisión en más de
     // DIAS_VISITA_AMBAR días, o nunca. Va segundo, junto al total.
-    const sinVisita = {
+    // Cuenta visita rápida O checklist: las dos son estar en la máquina.
+    const sinVisita: IndicadorMaquinas = {
       id: 'sin_visita',
       titulo: 'Sin visita +' + DIAS_VISITA_AMBAR + ' días',
+      nota: 'Ni rápida ni checklist',
+      explica: 'Cuenta lo último que se hizo en la máquina, visita rápida o checklist, sea del técnico que sea. ' +
+        'Si en ' + DIAS_VISITA_AMBAR + ' días no hubo ninguna de las dos (o nunca), sale aquí.',
       color: 'var(--bad)',
       filas: maquinasUnicas(visibles).filter((u) => semaforoVisita(diasVisita(u)) === 'rojo'),
     };
     return [base[0], sinVisita, ...base.slice(1)];
   }, [visibles, estado, diasVisita]);
-  const indicadorAbierto = indicadores.find((i) => i.id === detalle);
+  // Recordatorio al técnico (Erik, 4-dic-2026): sus máquinas con 7+ días sin
+  // visita rápida ni checklist, de rutas activas y comercializables. Con los
+  // días vivos: al visitar una, el número baja enseguida. Lo mismo cuenta el
+  // push de lunes a viernes (recordatorio_maquinas_sin_visita en la base).
+  const misAtrasadas = useMemo<IndicadorMaquinas | null>(() => {
+    if (soloLectura || !tengoMaquinas) return null;
+    const filas = maquinasUnicas(ubics.filter((u) => misRutas.has(u.ruta_id) && u.ruta_activa !== false && !fueraDeLinea(u)))
+      .filter((u) => atrasadaParaRecordatorio(diasVisita(u)))
+      .sort((a, b) => (diasVisita(b) ?? Number.MAX_SAFE_INTEGER) - (diasVisita(a) ?? Number.MAX_SAFE_INTEGER));
+    if (!filas.length) return null;
+    return {
+      id: "mis_atrasadas",
+      titulo: "Tus máquinas con " + DIAS_RECORDATORIO + "+ días sin visita",
+      nota: "",
+      explica: "Máquinas de tus rutas en las que nadie ha hecho visita rápida ni checklist en " + DIAS_RECORDATORIO +
+        " días o más. Mientras haya alguna, te llega un recordatorio de lunes a viernes a las 8:00.",
+      color: "var(--st-ambar)",
+      filas,
+    };
+  }, [soloLectura, tengoMaquinas, ubics, misRutas, diasVisita]);
+  const indicadorAbierto = detalle === "mis_atrasadas" ? misAtrasadas : indicadores.find((i) => i.id === detalle);
   const tramos = useMemo(() => {
     if (rutaFoco == null) return [];
     return tramosGoogleMaps(visibles.filter((u) => u.navegable).slice()
@@ -533,6 +607,13 @@ function BioboxView({ email, misDep, unidadesNuc = [], recargarSignal = 0, soloL
         La visita rápida funciona igual y se envía sola al volver la señal.
       </div>}
       {aviso && <div className="banner" role="status" style={{ color: 'var(--ok)' }}>{aviso}</div>}
+      {misAtrasadas && <div className="banner" role="status" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', borderColor: 'var(--st-ambar)' }}>
+        <span style={{ flex: '1 1 220px' }}>
+          <b style={{ color: 'var(--st-ambar)' }}>Tienes {misAtrasadas.filas.length} máquina{misAtrasadas.filas.length === 1 ? '' : 's'} con {DIAS_RECORDATORIO} días o más sin visita.</b>{' '}
+          Pasa a hacer tu recorrido: cuenta la visita rápida o el checklist.
+        </span>
+        <button type="button" className="btn sm" onClick={() => { setDetalle('mis_atrasadas'); setMaquinaAbierta(null); setLimiteDetalle(TANDA_MAQUINAS); }}>Ver cuáles</button>
+      </div>}
       {err && <div className="err" role="alert">{err}{actualizado ? ' Se conservan los últimos datos cargados.' : ''}</div>}
       {!cargando && !ubics.length && !err && <div className="banner">
         No hay máquinas asignadas a rutas para {unidad}. Se dan de alta desde <b>Rutas de Operación → Importar mapa (KML)</b>.
@@ -565,6 +646,9 @@ function BioboxView({ email, misDep, unidadesNuc = [], recargarSignal = 0, soloL
           {rutas.map((r) => <button key={r.nombre} className="btn ghost sm ruta-nombre" aria-pressed={rutaFoco === r.nombre} onClick={() => { setRutaFoco(rutaFoco === r.nombre ? null : r.nombre); setSoloMias(false); }} style={{ color: r.color, borderColor: rutaFoco === r.nombre ? r.color : undefined, ...varRuta(r.color) }}>
             {r.nombre} ({r.sitios.size})
           </button>)}
+          {!!sinRuta?.length && <button type="button" className="btn ghost sm" onClick={() => { setVerSinRuta(true); setDetalle(null); }} style={{ borderStyle: 'dashed', color: 'var(--muted)' }}>
+            Sin asignar ({sinRuta.length})
+          </button>}
         </div>
         {conteoNuc && <div role="group" aria-label="Estado del NUC" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 7, marginBottom: 12 }}>
           <span style={{ fontSize: 13, fontWeight: 600 }}><Ic i={Router} />NUC</span>
@@ -580,6 +664,7 @@ function BioboxView({ email, misDep, unidadesNuc = [], recargarSignal = 0, soloL
           {indicadores.map((i) => <button key={i.id} type="button" disabled={cargando} onClick={() => { setDetalle(i.id); setMaquinaAbierta(null); setLimiteDetalle(TANDA_MAQUINAS); }} className="card" style={{ minWidth: 0, textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit' }}>
             <div className="n" style={{ color: i.color }}>{i.filas.length}</div>
             <div className="l">{i.titulo}</div>
+            <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2, lineHeight: 1.3 }}>{i.nota}</div>
           </button>)}
         </div>
         {rutaFoco != null && !!tramos.length && <div className="card" style={{ marginBottom: 12 }}>
@@ -602,7 +687,8 @@ function BioboxView({ email, misDep, unidadesNuc = [], recargarSignal = 0, soloL
           <section className="modal" role="dialog" aria-modal="true" aria-labelledby="biobox-indicador-titulo" style={{ maxWidth: 800 }}>
             <CerrarModal onClick={() => setDetalle(null)} />
             <h2 id="biobox-indicador-titulo">{indicadorAbierto.titulo}</h2>
-            <p className="phint">{indicadorAbierto.filas.length} máquinas · {unidad}{rutaFoco ? ' · ' + rutaFoco : ''}{medio !== 'todos' ? ' · ' + medio : ''}{busca ? ' · ' + busca : ''}{soloPendientes ? ' · Pendientes de revisión' : ''}</p>
+            <p className="phint">{indicadorAbierto.filas.length} máquinas · {unidad}{indicadorAbierto.id === 'mis_atrasadas' ? ' · tus rutas' : <>{rutaFoco ? ' · ' + rutaFoco : ''}{medio !== 'todos' ? ' · ' + medio : ''}{busca ? ' · ' + busca : ''}{soloPendientes ? ' · Pendientes de revisión' : ''}</>}</p>
+            <p style={{ fontSize: 13, margin: '0 0 10px' }}>{indicadorAbierto.explica}</p>
             <div className="lista-scroll" style={{ display: 'grid', gap: 9, maxHeight: '60dvh', overflowY: 'auto' }}>
               {indicadorAbierto.filas.slice(0, limiteDetalle).map((u) => tarjetaMaquina(u, true))}
               {indicadorAbierto.filas.length > limiteDetalle && <div style={{ textAlign: 'center', margin: '6px 0' }}>
@@ -613,6 +699,37 @@ function BioboxView({ email, misDep, unidadesNuc = [], recargarSignal = 0, soloL
               {!indicadorAbierto.filas.length && <p>Sin máquinas para este indicador con los filtros seleccionados.</p>}
             </div>
             <div className="modal-actions pie-fijo" style={{ marginTop: 12 }}><button autoFocus className="btn ghost" onClick={() => setDetalle(null)}>Cerrar</button></div>
+          </section>
+        </div>, document.body
+      )}
+      {verSinRuta && sinRuta && createPortal(
+        <div className="overlay" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) setVerSinRuta(false); }}>
+          <section className="modal" role="dialog" aria-modal="true" aria-labelledby="biobox-sin-ruta-titulo" style={{ maxWidth: 800 }}>
+            <CerrarModal onClick={() => setVerSinRuta(false)} />
+            <h2 id="biobox-sin-ruta-titulo">Sin asignar</h2>
+            <p className="phint">{sinRuta.length} máquina{sinRuta.length === 1 ? '' : 's'} · {unidad}</p>
+            <p style={{ fontSize: 13, margin: '0 0 10px' }}>
+              Están activas en el inventario pero no en ninguna ruta, así que no salen en la lista ni se pueden
+              visitar ni revisar. Se agregan desde <b>Rutas de Operación › la ruta › Armar / editar paradas</b>.
+            </p>
+            <div className="lista-scroll" style={{ display: 'grid', gap: 9, maxHeight: '60dvh', overflowY: 'auto' }}>
+              {sinRuta.map((m) => <div key={m.site_id} style={{ background: 'var(--panel2)', border: '1px dashed var(--line)', borderRadius: 10, padding: '11px 12px', display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-start', overflowWrap: 'anywhere' }}>
+                <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+                  <b>{m.site_legacy_id ? '#' + m.site_legacy_id : m.site_id}</b>
+                  {m.site_legacy_id && <div style={{ fontSize: 11, color: 'var(--muted)' }}>{m.site_id}</div>}
+                  <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3 }}>
+                    {m.direccion || '(sin dirección)'}{m.municipio ? ' · ' + m.municipio : ''}
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 7 }}>
+                    <span className="tag">Sin ruta</span>
+                    {m.tipo_medio && <span className="tag">{m.tipo_medio}</span>}
+                    {(m.latitud == null || m.longitud == null) && <span className="tag">Sin coordenadas</span>}
+                  </div>
+                </div>
+                {m.latitud != null && m.longitud != null && <IrAqui destino={{ lat: m.latitud, lng: m.longitud, nombre: m.site_legacy_id || m.direccion || m.site_id }} />}
+              </div>)}
+            </div>
+            <div className="modal-actions pie-fijo" style={{ marginTop: 12 }}><button autoFocus className="btn ghost" onClick={() => setVerSinRuta(false)}>Cerrar</button></div>
           </section>
         </div>, document.body
       )}
